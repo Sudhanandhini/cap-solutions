@@ -261,17 +261,21 @@ try {
   await click('Products');
   await page.getByLabel('Select page').check();
   await click('Delete selected');
-  await click('Move to recycle bin');
+  await click('Confirm deletion');
   await see('No products match these filters.');
   const deleted = (await probe('load')).body;
   assert.equal(deleted.events.length, 0);
   assert.equal(deleted.trash.length, 2);
   assert.match((await recycle('label', ['CAP-000001'], 'trash')).error, /reserved/);
-  await click('Recycle Bin');
-  await page.getByLabel('Select page').check();
+  assert.equal(deleted.trash[0].deleted_by, deleted.user.name);
+  assert.equal(await page.getByText('Recycle Bin').count(), 0);
+  const dialog = page.getByRole('dialog');
   await click('Restore');
+  await dialog.getByLabel('Select page').check();
+  await click('Restore selected');
   await click('Confirm restore');
   await see('No deleted records in this view.');
+  await click('Close');
   const restored = (await probe('load')).body;
   assert.equal(restored.products.length, 2);
   const events = restored.events.filter((e) => e.cap === 'CAP-000001');
@@ -287,6 +291,26 @@ try {
     assert.deepEqual(undo.events, restored.events);
     assert.deepEqual(undo.products, restored.products);
   }
+  for (const section of ['Sales', 'Rentals']) {
+    await click(section);
+    await page.getByLabel('Select page').check();
+    await click('Delete selected');
+    await click('Confirm deletion');
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  for (const section of ['Sales', 'Rentals']) {
+    await click(section);
+    await click('Restore');
+    assert.equal(await dialog.locator('.select-record').count(), 1);
+    await dialog.getByRole('button', { name: 'Restore', exact: true }).click();
+    await click('Confirm restore');
+    await see('No deleted records in this view.');
+    await click('Close');
+  }
+  await click('Stock Movements');
+  await click('Restore');
+  await see('No deleted records in this view.');
+  await click('Close');
   const batch = batches[1];
   const pair = batch.codes.slice(0, 2);
   const partial = await recycle('label', pair, 'trash');
@@ -298,14 +322,15 @@ try {
   await click('Barcode PDFs');
   await page.getByLabel('Select unused labels in PDF ' + batch.id, { exact: true }).check();
   await click('Delete selected');
-  await click('Move to recycle bin');
+  await click('Confirm deletion');
   await see('Saved PDFs (4)');
-  await click('Recycle Bin');
-  await page.getByLabel('Select page').check();
-  await click('Delete permanently');
+  await click('Restore');
+  await dialog.getByLabel('Select page').check();
+  await click('Delete selected permanently');
   await fill('password', env.ADMIN_PASSWORD);
   await click('Confirm permanent deletion');
   await see('No deleted records in this view.');
+  await click('Close');
   assert.equal((await probe('load')).body.labels.length, 4);
   const lastId = [events[0].id];
   await recycle('movement', lastId, 'trash');

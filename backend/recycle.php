@@ -3,11 +3,11 @@
 function recycledRows()
 {
     $rows = array_merge(
-        query("SELECT 'product' AS type, cap AS item, cap, name AS title, serial AS info, deleted_at
+        query("SELECT 'product' AS type, cap AS item, cap, name AS title, serial AS info, deleted_at, deleted_by
         FROM products WHERE deleted_at IS NOT NULL")->fetchAll(),
-        query("SELECT 'label' AS type, code AS item, code AS cap, 'Barcode' AS title, CONCAT('PDF #',pdf_id) AS info, deleted_at
+        query("SELECT 'label' AS type, code AS item, code AS cap, 'Barcode' AS title, CONCAT('PDF #',pdf_id) AS info, deleted_at, deleted_by
         FROM labels WHERE deleted_at IS NOT NULL")->fetchAll(),
-        query("SELECT 'movement' AS type, m.id AS item, m.cap, m.kind AS title, CONCAT(p.name,' · ',m.day) AS info, m.deleted_at
+        query("SELECT 'movement' AS type, m.id AS item, m.cap, m.kind AS title, CONCAT(p.name,' · ',m.day) AS info, m.deleted_at, m.deleted_by
         FROM movements m JOIN products p ON p.cap=m.cap
         WHERE m.deleted_at IS NOT NULL AND m.deleted_with IS NULL AND p.deleted_at IS NULL")->fetchAll()
     );
@@ -15,17 +15,17 @@ function recycledRows()
     return $rows;
 }
 
-function recycleLabels($ids, $mode)
+function recycleLabels($ids, $mode, $actor)
 {
     $pdfs = [];
     foreach ($ids as $code) {
         $label = query("SELECT pdf_id,deleted_at FROM labels WHERE code=? FOR UPDATE", $code)->fetch();
         check($label && ($label['deleted_at'] === null) === ($mode === 'trash'), "Barcode selection changed. Refresh and retry.");
         check(!query("SELECT cap FROM products WHERE cap=? FOR UPDATE", $code)->fetch(),
-            "Assigned barcodes are reserved, including products in the recycle bin.");
+            "Assigned barcodes are reserved, including those linked to deleted products.");
         $pdfs[$label['pdf_id']] = true;
         if ($mode === 'purge') query("DELETE FROM labels WHERE code=?", $code);
-        else query("UPDATE labels SET deleted_at=IF(?='trash',NOW(),NULL) WHERE code=?", $mode, $code);
+        else query("UPDATE labels SET deleted_at=IF(?='trash',NOW(),NULL),deleted_by=? WHERE code=?", $mode, $actor, $code);
     }
     foreach (array_keys($pdfs) as $id) {
         $stamp = query("SELECT UNIX_TIMESTAMP(created) FROM barcode_pdfs WHERE id=? FOR UPDATE", $id)->fetchColumn();
@@ -39,7 +39,7 @@ function recycleLabels($ids, $mode)
     }
 }
 
-function recycleProducts($ids, $mode)
+function recycleProducts($ids, $mode, $actor)
 {
     foreach ($ids as $cap) {
         $product = query("SELECT deleted_at FROM products WHERE cap=? FOR UPDATE", $cap)->fetch();
@@ -48,12 +48,12 @@ function recycleProducts($ids, $mode)
             query("DELETE FROM movements WHERE cap=?", $cap);
             query("DELETE FROM products WHERE cap=?", $cap);
         } else {
-            query("UPDATE products SET deleted_at=IF(?='trash',NOW(),NULL) WHERE cap=?", $mode, $cap);
+            query("UPDATE products SET deleted_at=IF(?='trash',NOW(),NULL),deleted_by=? WHERE cap=?", $mode, $actor, $cap);
         }
     }
 }
 
-function recycleMovements($ids, $mode)
+function recycleMovements($ids, $mode, $actor)
 {
     $groups = [];
     foreach ($ids as $id) {
@@ -87,9 +87,9 @@ function recycleMovements($ids, $mode)
                 "Movement selection changed. Refresh and retry.");
             unset($selected[$id]);
             if ($mode === 'trash') {
-                query("UPDATE movements SET deleted_at=NOW(),deleted_with=? WHERE id=?", $linked[$id] ?? null, $id);
+                query("UPDATE movements SET deleted_at=NOW(),deleted_by=?,deleted_with=? WHERE id=?", $actor, $linked[$id] ?? null, $id);
             } elseif ($mode === 'restore') {
-                query("UPDATE movements SET deleted_at=NULL,deleted_with=NULL WHERE id=? OR deleted_with=?", $id, $id);
+                query("UPDATE movements SET deleted_at=NULL,deleted_by=NULL,deleted_with=NULL WHERE id=? OR deleted_with=?", $id, $id);
             } else {
                 query("DELETE FROM movements WHERE id=? OR deleted_with=?", $id, $id);
             }
@@ -110,18 +110,19 @@ function recycleMovements($ids, $mode)
     }
 }
 
-function changeInventoryRecords($request)
+function changeInventoryRecords($request, $actor)
 {
     $ids = $request['ids'] ?? [];
     $mode = $request['mode'] ?? '';
+    if ($mode !== 'trash') $actor = null;
     check(in_array($mode, ['trash','restore','purge'], true), 'Invalid recycle action');
     check(is_array($ids) && count($ids) && count($ids) <= 2000, 'Select 1 to 2000 records');
     foreach ($ids as $id) check(is_int($id) || is_string($id), 'Invalid selection');
     sort($ids, SORT_STRING);
     switch ($request['type'] ?? '') {
-        case 'label': recycleLabels($ids, $mode); break;
-        case 'product': recycleProducts($ids, $mode); break;
-        case 'movement': recycleMovements($ids, $mode); break;
+        case 'label': recycleLabels($ids, $mode, $actor); break;
+        case 'product': recycleProducts($ids, $mode, $actor); break;
+        case 'movement': recycleMovements($ids, $mode, $actor); break;
         default: throw new DomainException('Unknown record type');
     }
 }

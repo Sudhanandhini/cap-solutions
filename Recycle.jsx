@@ -29,27 +29,33 @@ export function useSelection() {
       );
     }
     const act = (mode) => ask({ mode, type, ids: selected, clear: () => update([]) });
-    const bin = page.startsWith('bin-');
+    const bin = page.startsWith('deleted-');
     return {
       box,
       toolbar: (
         <div className="bulk-tools">
           <label>{box(ids, 'Select page')} Select page</label>
           <small>{selected.length} selected</small>
-          {bin && (
-            <button className="outline" disabled={!selected.length} onClick={() => act('restore')}>
+          {!bin && (
+            <button className="outline" onClick={() => ask({ mode: 'browse' })}>
               <RotateCcw />
               Restore
             </button>
           )}
-          {(!bin || purge) && (
+          {bin && selected.length > 0 && (
+            <button className="outline" disabled={!selected.length} onClick={() => act('restore')}>
+              <RotateCcw />
+              Restore selected
+            </button>
+          )}
+          {(!bin || (purge && selected.length > 0)) && (
             <button
               className="outline danger"
               disabled={!selected.length}
               onClick={() => act(bin ? 'purge' : 'trash')}
             >
               <Trash2 />
-              {bin ? 'Delete permanently' : 'Delete selected'}
+              {bin ? 'Delete selected permanently' : 'Delete selected'}
             </button>
           )}
         </div>
@@ -58,75 +64,79 @@ export function useSelection() {
   };
 }
 
-export function RecycleBin({ data, ask, Pagination, pageSize }) {
-  const rows = data.trash || [];
-  const [type, choose] = useState(rows[0]?.type || 'product');
+export function DeletedRecords({ rows, type, canPurge, ask, Pagination, pageSize }) {
   const [q, search] = useState('');
   const [page, setPage] = useState(1);
   const selection = useSelection();
-  const filtered = rows.filter(
-    (r) =>
-      r.type === type &&
-      [r.cap, r.title, r.info, r.deleted_at].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
+  const filtered = rows.filter((r) =>
+    [r.cap, r.title, r.info, r.deleted_at, r.deleted_by]
+      .join(' ')
+      .toLowerCase()
+      .includes(q.trim().toLowerCase()),
   );
   const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
   const visible = filtered.slice((current - 1) * pageSize, current * pageSize);
   const bulk = selection(
-    'bin-' + type,
+    'deleted-' + type,
     visible.map((r) => r.item),
     type,
     ask,
-    data.user.role === 'Super Admin',
+    canPurge,
   );
   return (
-    <section>
-      <div className="row bin-filters">
-        <select
-          aria-label="Deleted record type"
-          value={type}
-          onChange={(e) => {
-            choose(e.target.value);
-            setPage(1);
-            search('');
-          }}
-        >
-          {Object.entries({
-            product: 'Products',
-            movement: 'Movements, sales & rentals',
-            label: 'Barcodes',
-          }).map(([key, title]) => (
-            <option key={key} value={key}>
-              {title} ({rows.filter((r) => r.type === key).length})
-            </option>
-          ))}
-        </select>
-        <input
-          type="search"
-          aria-label="Search deleted records"
-          placeholder="Search deleted records"
-          value={q}
-          onChange={(e) => {
-            search(e.target.value);
-            setPage(1);
-          }}
-        />
-      </div>
-      {bulk.toolbar}
+    <>
+      <input
+        type="search"
+        aria-label="Search deleted records"
+        placeholder="Search deleted records"
+        value={q}
+        onChange={(e) => {
+          search(e.target.value);
+          setPage(1);
+        }}
+      />
+      {visible.length > 0 && bulk.toolbar}
       {!visible.length && <p className="no-products">No deleted records in this view.</p>}
+      {!!visible.length && (
+        <div className="deleted-grid deleted-heading">
+          <b>Item</b>
+          <b>Deleted</b>
+          <b>Actions</b>
+        </div>
+      )}
       {visible.map((r) => (
-        <div className="rank bin-row" key={r.item}>
-          {bulk.box([r.item], 'Select ' + r.cap)}
-          <div>
-            <b>
-              {r.title} · {r.cap}
-            </b>
-            <small>{r.info}</small>
+        <div className="deleted-grid" key={r.item}>
+          <div className="select-record">
+            {bulk.box([r.item], 'Select ' + r.cap)}
+            <div>
+              <b>
+                {r.title} · {r.cap}
+              </b>
+              <small>{r.info}</small>
+            </div>
           </div>
-          <small>Deleted {r.deleted_at}</small>
+          <div>
+            {r.deleted_at}
+            <small>{r.deleted_by}</small>
+          </div>
+          <div className="row">
+            <button className="outline" onClick={() => ask({ mode: 'restore', type, ids: [r.item] })}>
+              <RotateCcw />
+              Restore
+            </button>
+            {canPurge && (
+              <button
+                className="outline danger"
+                onClick={() => ask({ mode: 'purge', type, ids: [r.item] })}
+              >
+                Delete permanently
+              </button>
+            )}
+          </div>
         </div>
       ))}
       <Pagination total={filtered.length} current={current} onChange={setPage} />
-    </section>
+    </>
   );
 }
 
@@ -138,7 +148,7 @@ export function ConfirmRecords({ pending, submit, api, busy, done, cancel }) {
     <form
       onSubmit={submit(({ password }) =>
         api('recycle', { type, mode, ids, password }, () => {
-          clear();
+          clear?.();
           done();
         }),
       )}
@@ -174,7 +184,7 @@ export function ConfirmRecords({ pending, submit, api, busy, done, cancel }) {
           {permanent
             ? 'Confirm permanent deletion'
             : mode === 'trash'
-              ? 'Move to recycle bin'
+              ? 'Confirm deletion'
               : 'Confirm restore'}
         </button>
       </div>

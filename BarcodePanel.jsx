@@ -274,7 +274,7 @@ export default function BarcodePanel({
                 {index[item]
                   ? 'Used · ' + index[item].name
                   : reserved.has(item)
-                    ? 'Reserved · Product in recycle bin'
+                    ? 'Reserved · Deleted product'
                     : 'Unused'}
               </small>
             </div>

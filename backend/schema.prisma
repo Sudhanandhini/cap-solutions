@@ -15,6 +15,7 @@ model User {
 }
 
 model Label {
+  deletedBy String? @map("deleted_by") @db.VarChar(120)
   deletedAt DateTime? @map("deleted_at") @db.Timestamp(0)
   id      Int      @id @default(autoincrement())
   created DateTime @default(now()) @db.Timestamp(0)
@@ -37,6 +38,7 @@ model BarcodePdf {
 }
 
 model Product {
+  deletedBy String? @map("deleted_by") @db.VarChar(120)
   deletedAt DateTime? @map("deleted_at") @db.Timestamp(0)
   cap           String     @id @db.VarChar(30)
   serial        String?    @unique(map: "serial") @db.VarChar(150)
@@ -55,6 +57,7 @@ model Product {
 }
 
 model Movement {
+  deletedBy String? @map("deleted_by") @db.VarChar(120)
   deletedAt DateTime? @map("deleted_at") @db.Timestamp(0)
   deletedWith Int? @map("deleted_with")
   id      Int       @id @default(autoincrement())

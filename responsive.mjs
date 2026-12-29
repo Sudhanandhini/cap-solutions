@@ -291,12 +291,13 @@ try {
   await audit('barcode');
   await click('Barcode PDFs');
   await audit('barcode-pdfs');
-  await nav('Recycle Bin');
-  await audit('recycle');
-  await page.getByLabel('Select page').check();
+  await nav('Products');
+  await click('Restore');
+  await audit('deleted-products');
   await click('Delete permanently');
   await audit('purge');
   await click('Cancel');
+  await click('Close');
   await nav('Import / Export');
   await audit('excel');
   await nav('Manage Users');

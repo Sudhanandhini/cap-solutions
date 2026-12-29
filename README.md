@@ -37,11 +37,11 @@ For deployment run `npm run build`. Serve only the contents of dist at the site 
 4. Dashboard totals and rankings cover all records. Total Products includes retired devices. Stock In includes receipts and returns. Stock Out counts all issues from available stock. Stock on Hand counts available devices. The date selector changes the Stock Movement chart only.
 5. Import / Export provides an XLSX template with category and condition dropdowns. Import up to 2,000 new items per batch. Leave CAP numbers empty to create labels or use previously generated unused numbers. Invalid or duplicate rows roll back the batch. Export includes configuration, status and tax-inclusive prices. Transaction history is stored in the database separately.
 
-## Recycle Bin
+## Delete and restore records
 
 Run `npm run setup` once on an existing deployment before serving the updated API. It adds the recycle fields to existing tables without reseeding inventory.
 
-Both admin roles can select individual rows or all eligible rows on the current page. Use **Delete selected** and confirm. Open **Recycle Bin**, choose a record type, select records and choose **Restore**. Only a Super Admin can permanently delete records, with password confirmation. Deleted records stay in the bin until restored or permanently deleted. Existing SQL backups keep their original data until rotated.
+Both admin roles can select individual rows or all eligible rows on the current page. Use **Delete selected** and confirm. Open **Restore** beside it to search that section’s deleted records by item, date or admin. Choose **Restore** on a row or select multiple records and use **Restore selected**. The admin name is available for new deletions. Only a Super Admin can permanently delete records, with password confirmation. Existing SQL backups keep their original data until rotated.
 
 - Product deletion hides its history and reserves the serial and barcode. Permanent deletion removes its entire history, including previously deleted movements, and releases the barcode.
 - Stock Movements selects the movement shown in each row. Use History for earlier movements. Delete an opening receipt through its product. Sales and rentals include their linked returns. Changes recalculate stock and location. Conflicting histories cancel the whole operation.

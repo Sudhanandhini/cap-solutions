@@ -190,7 +190,7 @@ try {
         respond(backupListing($dir));
     }
     $db->beginTransaction();
-    if ($action === "recycle") changeInventoryRecords($p);
+    if ($action === "recycle") changeInventoryRecords($p, $user["name"]);
     if ($action === "user") {
         check($super, "Super Admin access required");
         check(

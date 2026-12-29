@@ -1874,11 +1874,11 @@ center {
   height: 36px;
   padding-inline: 12px;
 }
-.bulk-tools button.danger {
+.bulk-tools button.danger, .deleted-grid button.danger {
   border-color: #efbfcb;
   color: #ad1745;
 }
-.bulk-tools button.danger:hover {
+.bulk-tools button.danger:hover, .deleted-grid button.danger:hover {
   background: #fff3f5;
 }
 input.bulk-check {
@@ -1893,20 +1893,55 @@ input.bulk-check {
 input.bulk-check:disabled {
   cursor: not-allowed;
 }
-.select-record .device, .bin-row > div {
+.select-record .device, .deleted-grid > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.bin-filters > * {
-  flex: 1 1 240px;
-  min-width: 0;
-  height: 42px;
+.dialog.deleted-dialog {
+  width: min(920px,100%);
+  container-type: inline-size;
 }
-.bin-row > div {
-  flex: 1 1 160px;
+.deleted-dialog > input {
+  width: 100%;
 }
-.bin-row small {
+.deleted-grid {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) 180px 290px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.deleted-heading {
+  background: #f7f8fc;
+}
+.deleted-heading b:last-child {
+  text-align: right;
+}
+.deleted-grid small {
   display: block;
+  color: var(--gray);
+}
+.deleted-grid .row {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.deleted-grid button {
+  height: 34px;
+  font-size: 12px;
+  padding-inline: 10px;
+}
+@container (max-width: 730px) {
+  .deleted-heading {display:none}
+  .deleted-grid {
+    grid-template-columns: minmax(0,1fr);
+    padding: 14px 0;
+    gap: 8px;
+  }
+  .deleted-grid > div:nth-child(2)::before {content:'Deleted '}
+  .deleted-grid .row {justify-content:flex-start}
+  .deleted-grid button {flex:1 1 auto}
 }
 .bulk-summary {
   overflow-wrap: anywhere;

@@ -42,7 +42,7 @@ import Dashboard from './Dashboard';
 import { flow, inventoryAlerts, latestByCap } from './inventory';
 import Notifications from './Notifications';
 import Backups from './Backups';
-import { useSelection, RecycleBin, ConfirmRecords } from './Recycle';
+import { useSelection, DeletedRecords, ConfirmRecords } from './Recycle';
 import '@fontsource/poppins/latin-400.css';
 import '@fontsource/poppins/latin-500.css';
 import '@fontsource/poppins/latin-600.css';
@@ -57,7 +57,6 @@ const nav = [
   ['Sales', ShoppingCart],
   ['Rentals', CalendarClock],
   ['Import / Export', FileSpreadsheet],
-  ['Recycle Bin', Trash2],
   ['Manage Users', Users],
   ['Backups', DatabaseBackup],
 ];
@@ -360,6 +359,7 @@ function App() {
   const selection = useSelection();
   const [pending, setPending] = useState(null);
   function ask(request) {
+    if (request.mode === 'browse') return open(deletedTitle);
     const rows = request.type === 'movement' ? [...(data.trash || []), ...data.events] : [];
     const summary = request.ids.map((id) => {
       const row = rows.find((r) => (r.id ?? r.item) === id);
@@ -649,6 +649,19 @@ function App() {
   const visibleRows = records.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
   const receipts = new Map(events.map((e) => [e.cap, e.id]));
   const removable = (e) => receipts.get(e.cap) !== e.id;
+  const deletedTitle = 'Deleted ' + (bar ? 'barcodes' : page.toLowerCase());
+  const deletedType = bar ? 'label' : productsPage ? 'product' : 'movement';
+  const deletedRows = (data.trash || []).filter(
+    (r) => r.type === deletedType && (!sales || r.title === 'Sell') && (!rental || r.title === 'Rental'),
+  );
+  const finishChange = () => {
+    open(pending.mode === 'trash' ? '' : deletedTitle);
+    notify(
+      { trash: 'Records deleted', restore: 'Records restored', purge: 'Permanently deleted' }[
+        pending.mode
+      ],
+    );
+  };
   const bulk = selection(
     page + fullHistory,
     productsPage ? visibleRows.map((p) => p.cap) : visibleRows.filter(removable).map((e) => e.id),
@@ -803,9 +816,6 @@ function App() {
               <Backups request={requestInventory} today={today} demo={data.demo} />
             )}
             {home && <Dashboard {...{ data, go, productRow, device }} />}
-            {page === 'Recycle Bin' && (
-              <RecycleBin {...{ data, ask, Pagination }} pageSize={PAGE_SIZE} />
-            )}
             {bar && (
               <BarcodePanel
                 {...{ data, index, open, api, busy, content, Pagination, notify, ask, reserved }}
@@ -1089,7 +1099,13 @@ function App() {
             if (e.target === e.currentTarget) open();
           }}
         >
-          <section key={modal} className="dialog" role="dialog" aria-modal="true" aria-label={modal}>
+          <section
+            key={modal}
+            className={modal === deletedTitle ? 'dialog deleted-dialog' : 'dialog'}
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal}
+          >
             <div className="between">
               <h3>{modal}</h3>
               {modal === 'Product Details' && p && (
@@ -1102,17 +1118,20 @@ function App() {
                 <X />
               </button>
             </div>
+            {modal === deletedTitle && (
+              <DeletedRecords
+                rows={deletedRows}
+                type={deletedType}
+                canPurge={user.role === 'Super Admin'}
+                {...{ ask, Pagination }}
+                pageSize={PAGE_SIZE}
+              />
+            )}
             {pending && ['Delete records', 'Restore records', 'Delete permanently'].includes(modal) && (
               <ConfirmRecords
                 {...{ pending, submit, api, busy }}
-                cancel={() => open()}
-                done={completed(
-                  {
-                    trash: 'Moved to recycle bin',
-                    restore: 'Records restored',
-                    purge: 'Permanently deleted',
-                  }[pending.mode],
-                )}
+                cancel={() => open(pending.mode === 'trash' ? '' : deletedTitle)}
+                done={finishChange}
               />
             )}
             {modal === 'My Account' && (

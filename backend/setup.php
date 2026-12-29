@@ -12,6 +12,9 @@ $db->exec($schema);
 require __DIR__ . "/barcodes.php";
 initializeLabels();
 foreach (["labels", "products", "movements"] as $table) {
+    if (!query("SHOW COLUMNS FROM `$table` LIKE 'deleted_by'")->fetch()) {
+        query("ALTER TABLE `$table` ADD deleted_by VARCHAR(120) NULL");
+    }
     if (!query("SHOW COLUMNS FROM `$table` LIKE 'deleted_at'")->fetch()) {
         query("ALTER TABLE `$table` ADD deleted_at TIMESTAMP NULL DEFAULT NULL");
     }
