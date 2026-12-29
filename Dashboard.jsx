@@ -1,16 +1,16 @@
 ﻿import React, { useState } from 'react';
+import { flow, rankProducts } from './inventory';
 import {
   Boxes,
   PackagePlus,
   PackageMinus,
   PackageCheck,
+  CalendarClock,
   ArrowRight,
   ChevronDown,
   CalendarDays,
 } from 'lucide-react';
 const colors = ['#82058f', '#ab52dc', '#537cf5', '#12b99e', '#ffa84a', '#e0dfee'];
-const inbound = ['Stock In', 'Goods Receipt (GRN)', 'Sales Return', 'Rental Return'];
-export const flow = (e) => (e.kind === 'Stock Transfer' ? 0 : inbound.includes(e.kind) ? 1 : -1);
 function Line({ series, max, small = false }) {
   const [hover, set] = useState(null);
   const w = small ? 100 : 600,
@@ -147,48 +147,50 @@ export default function Dashboard({ data, go, productRow, device }) {
       label: d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' }),
       incoming: entries.filter((e) => flow(e) > 0).length,
       outgoing: entries.filter((e) => flow(e) < 0).length,
+      rentalChange:
+        entries.filter((e) => e.kind === 'Rental').length -
+        entries.filter((e) => e.kind === 'Rental Return').length,
       added: products.filter((p) => p.received === date).length,
     };
   });
   let total = products.length,
+    rented = products.filter((p) => p.state === 'Rented').length,
     available = products.filter((p) => p.state === 'Stock on Hand').length;
   for (const d of [...series].reverse()) {
     d.total = total;
     d.hand = available;
+    d.rented = rented;
+    rented -= d.rentalChange;
     total -= d.added;
     available += d.outgoing - d.incoming;
   }
   const chart = series.slice(-days),
     step = Math.max(1, Math.ceil(Math.max(...chart.map((d) => Math.max(d.incoming, d.outgoing))) / 5));
-  const ranked = Object.create(null);
-  const index = Object.fromEntries(products.map((p) => [p.cap, p]));
-  events
-    .filter((e) => e.kind === mode)
-    .forEach((e) => {
-      const p = index[e.cap];
-      ranked[p.name] ??= { p, n: 0 };
-      ranked[p.name].n++;
-    });
+  const ranked = rankProducts(products, events, mode);
   const count = (dir) => events.filter((e) => flow(e) === dir).length;
   return (
     <>
       <div className="metrics">
         {[
-          ['Total Products', products.length, Boxes, '#850a94', 'total'],
-          ['Stock In', count(1), PackagePlus, '#0baa80', 'incoming'],
-          ['Stock Out', count(-1), PackageMinus, '#f18a32', 'outgoing'],
-          ['Stock on Hand', series.at(-1).hand, PackageCheck, '#477ef6', 'hand'],
-        ].map(([title, val, Icon, color, key], i) => (
+          ['Total Products', products.length, Boxes, '#850a94', 'total', 'Products', ''],
+          ['Stock In', count(1), PackagePlus, '#0baa80', 'incoming', 'Stock Movements', 'Stock In'],
+          ['Stock Out', count(-1), PackageMinus, '#f18a32', 'outgoing', 'Stock Movements', 'Stock Out'],
+          [
+            'Stock on Hand',
+            series.at(-1).hand,
+            PackageCheck,
+            '#477ef6',
+            'hand',
+            'Products',
+            'Stock on Hand',
+          ],
+          ['Rented', series.at(-1).rented, CalendarClock, '#8053d9', 'rented', 'Products', 'Rented'],
+        ].map(([title, val, Icon, color, key, page, filter]) => (
           <section
             className="metric"
             key={key}
             style={{ '--c': color }}
-            onClick={() =>
-              go(
-                ['Products', 'Stock Movements', 'Stock Movements', 'Products'][i],
-                ['', 'Stock In', 'Stock Out', 'Stock on Hand'][i],
-              )
-            }
+            onClick={() => go(page, filter)}
           >
             <div>
               <span className="tile">
@@ -197,6 +199,7 @@ export default function Dashboard({ data, go, productRow, device }) {
               {title}
             </div>
             <strong>{val.toLocaleString('en-IN')}</strong>
+            <small>{page === 'Stock Movements' ? 'Movements' : 'Products'}</small>
             <div className="spark">
               <Line
                 small
@@ -298,18 +301,15 @@ export default function Dashboard({ data, go, productRow, device }) {
               ))}
             </div>
           </div>
-          {Object.values(ranked)
-            .sort((a, b) => b.n - a.n)
-            .slice(0, 5)
-            .map(({ p, n }) => (
-              <div key={p.name} className="rank">
-                {device(p)}
-                <b>
-                  {n} <small>{mode === 'Sell' ? 'sold' : 'rentals'}</small>
-                </b>
-              </div>
-            ))}
-          {!Object.keys(ranked).length && <p>No transactions yet</p>}
+          {ranked.slice(0, 5).map(({ p, n }) => (
+            <div key={p.name} className="rank">
+              {device(p)}
+              <b>
+                {n} <small>{mode === 'Sell' ? 'sold' : 'rentals'}</small>
+              </b>
+            </div>
+          ))}
+          {!ranked.length && <p>No transactions yet</p>}
         </section>
       </div>
     </>

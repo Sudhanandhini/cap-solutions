@@ -3,14 +3,23 @@ date_default_timezone_set("Asia/Kolkata");
 $demo =
     getenv("CAP_DEMO") === "1" &&
     in_array(PHP_SAPI, ["cli", "cli-server"], true);
-$name = $demo ? "cap_solutions_demo" : (getenv("DB_NAME") ?: "cap_solutions");
+$envPath = dirname(__DIR__) . "/.env";
+$env = is_file($envPath) ? parse_ini_file($envPath, false, INI_SCANNER_RAW) : [];
+$url = getenv("DATABASE_URL") ?: ($env["DATABASE_URL"] ?? "mysql://root@127.0.0.1:3306/cap_solutions");
+$connection = parse_url($url);
+if (($connection["scheme"] ?? "") !== "mysql" || empty($connection["host"]) || empty($connection["path"])) {
+    throw new RuntimeException("Invalid MySQL DATABASE_URL");
+}
+$host = getenv("DB_HOST") ?: $connection["host"];
+$port = (int) (getenv("DB_PORT") ?: ($connection["port"] ?? 3306));
+$name = $demo ? "cap_solutions_demo" : (getenv("DB_NAME") ?: ltrim($connection["path"], "/"));
 if (!preg_match('/^\w+$/D', $name)) {
     throw new Exception("Invalid database name");
 }
 $db = new PDO(
-    "mysql:host=" . (getenv("DB_HOST") ?: "127.0.0.1") . ";charset=utf8mb4",
-    getenv("DB_USER") ?: "root",
-    getenv("DB_PASSWORD") ?: "",
+    "mysql:host=$host;port=$port;charset=utf8mb4",
+    getenv("DB_USER") ?: rawurldecode($connection["user"] ?? "root"),
+    getenv("DB_PASSWORD") !== false ? getenv("DB_PASSWORD") : rawurldecode($connection["pass"] ?? ""),
     [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

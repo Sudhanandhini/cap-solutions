@@ -1,0 +1,55 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        Int        @id @default(autoincrement())
+  name      String?    @db.VarChar(120)
+  email     String?    @unique(map: "email") @db.VarChar(190)
+  password  String?    @db.VarChar(255)
+  role      String?    @db.VarChar(40)
+  movements Movement[]
+
+  @@map("users")
+}
+
+model Label {
+  id      Int      @id @default(autoincrement())
+  created DateTime @default(now()) @db.Timestamp(0)
+
+  @@map("labels")
+}
+
+model Product {
+  cap           String     @id @db.VarChar(30)
+  serial        String?    @unique(map: "serial") @db.VarChar(150)
+  category      String?    @db.VarChar(60)
+  itemCondition String?    @map("item_condition") @db.VarChar(20)
+  name          String?    @db.VarChar(180)
+  location      String?    @db.VarChar(150)
+  price         Decimal?   @db.Decimal(12, 2)
+  tax           Decimal?   @db.Decimal(5, 2)
+  config        Json?
+  received      DateTime?  @db.Date
+  state         String?    @db.VarChar(40)
+  movements     Movement[]
+
+  @@map("products")
+}
+
+model Movement {
+  id      Int       @id @default(autoincrement())
+  cap     String?   @db.VarChar(30)
+  kind    String?   @db.VarChar(40)
+  state   String?   @db.VarChar(40)
+  details Json?
+  worker  Int?
+  day     DateTime? @db.Date
+  product Product?  @relation(fields: [cap], references: [cap], onDelete: Restrict, onUpdate: Restrict, map: "movements_ibfk_1")
+  admin   User?     @relation(fields: [worker], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "movements_ibfk_2")
+
+  @@index([cap], map: "cap")
+  @@index([worker], map: "worker")
+  @@map("movements")
+}

@@ -31,21 +31,21 @@ try {
         session_destroy();
         respond(["demo" => $demo]);
     }
-    if ($action === "login" || ($action === "demo" && $demo)) {
+    if ($action === "login") {
+        $identifier = trim($p["login"] ?? $p["email"] ?? "");
         $u = query(
-            "SELECT * FROM users WHERE email=?",
-            $action === "demo" ? "demo@cap.example" : $p["email"],
+            "SELECT * FROM users WHERE email=? OR (role='Super Admin' AND name=?)",
+            $identifier,
+            $identifier,
         )->fetch();
         check(
-            $u &&
-                ($action === "demo" ||
-                    password_verify($p["password"], $u["password"])),
-            "Incorrect email or password",
+            $u && password_verify($p["password"] ?? "", $u["password"]),
+            "Incorrect username, email or password",
         );
         session_regenerate_id(true);
-        $_SESSION["id"] = $u["id"];
+        $_SESSION["authenticated_id"] = $u["id"];
     }
-    $uid = $_SESSION["id"] ?? 0;
+    $uid = $_SESSION["authenticated_id"] ?? 0;
     $user = query(
         "SELECT id,name,email,role FROM users WHERE id=?",
         $uid,
@@ -173,6 +173,8 @@ try {
         );
     }
     $db->commit();
+    // Load products and their history from the same database snapshot.
+    $db->beginTransaction();
     $products = query(
         "SELECT *, item_condition AS `condition` FROM products ORDER BY received DESC,cap DESC",
     )->fetchAll();
@@ -191,6 +193,7 @@ try {
     $users = $super
         ? query("SELECT id,name,email,role FROM users")->fetchAll()
         : [];
+    $db->commit();
     respond(
         compact(
             "user",

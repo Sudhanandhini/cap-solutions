@@ -26,13 +26,13 @@ try {
   const click = (name) => page.getByRole('button', { name, exact: true }).click();
   const fill = (k, v) => page.locator('[name="' + k + '"]').fill(v);
   const login = async (email) => {
-    await fill('email', email);
+    await fill('login', email);
     await fill('password', env.ADMIN_PASSWORD);
     await click('Sign in');
     await page.getByText('Inventory Overview').waitFor();
   };
   const see = (t) => page.getByText(t, { exact: true }).filter({ visible: true }).first().waitFor();
-  await login(env.ADMIN_EMAIL);
+  await login('CapSolution');
   await click('Generate Barcode');
   await click('Generate');
   await page.locator('.labels button').click();
