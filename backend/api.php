@@ -11,6 +11,28 @@ function check($ok, $msg)
         throw new DomainException($msg);
     }
 }
+function contactDetails($kind, $details)
+{
+    $fields = ["name", "email", "phone", "address", "company"];
+    if ($kind === "Rental") {
+        $fields = array_merge($fields, ["from", "to"]);
+    }
+    $result = [];
+    foreach ($fields as $key) {
+        $value = $details[$key] ?? null;
+        check(is_string($value) && trim($value) !== "", "Missing $key");
+        $result[$key] = trim($value);
+    }
+    check(filter_var($result["email"], FILTER_VALIDATE_EMAIL), "Invalid email");
+    if ($kind === "Rental") {
+        foreach (["from", "to"] as $key) {
+            $date = DateTimeImmutable::createFromFormat("!Y-m-d", $result[$key]);
+            check($date && $date->format("Y-m-d") === $result[$key], "Invalid rental date");
+        }
+        check($result["from"] <= $result["to"], "End date precedes start date");
+    }
+    return $result;
+}
 try {
     require __DIR__ . "/db.php";
     check(
@@ -92,6 +114,31 @@ try {
             }
         }
     }
+    if ($action === "editProduct") {
+        $cap = $p["cap"];
+        $current = query("SELECT location FROM products WHERE cap=? FOR UPDATE", $cap)->fetch();
+        check($current, "Product not found");
+        $p["location"] = $current["location"];
+        validateProduct($p);
+        check(is_array($p["config"]), "Invalid configuration");
+        foreach ($p["config"] as $value) {
+            check(is_scalar($value), "Invalid configuration value");
+        }
+        query(
+            "UPDATE products SET serial=?, category=?, item_condition=?, name=?, price=?, tax=?, config=? WHERE cap=?",
+            trim($p["serial"]), $p["category"], $p["condition"], trim($p["name"]),
+            $p["price"], $p["tax"], json_encode($p["config"]), $cap,
+        );
+    }
+    if ($action === "editTransaction") {
+        $event = query(
+            "SELECT kind FROM movements WHERE id=? AND cap=? FOR UPDATE",
+            $p["id"], $p["cap"],
+        )->fetch();
+        check($event && in_array($event["kind"], ["Sell", "Rental"], true), "Sale or rental not found");
+        $details = contactDetails($event["kind"], $p["details"]);
+        query("UPDATE movements SET details=? WHERE id=?", json_encode($details), $p["id"]);
+    }
     if ($action === "move") {
         $cap = $p["cap"];
         $state = query(
@@ -122,26 +169,7 @@ try {
         );
         $details = $p["details"];
         if (in_array($kind, ["Rental", "Sell"])) {
-            foreach (["name", "email", "phone", "address", "company"] as $key) {
-                check(trim($details[$key] ?? "") !== "", "Missing $key");
-            }
-            check(
-                filter_var($details["email"], FILTER_VALIDATE_EMAIL),
-                "Invalid email",
-            );
-            if ($kind === "Rental") {
-                foreach (["from", "to"] as $key) {
-                    check(
-                        date("Y-m-d", strtotime($details[$key])) ===
-                            $details[$key],
-                        "Invalid date",
-                    );
-                }
-                check(
-                    $details["from"] <= $details["to"],
-                    "End date precedes start date",
-                );
-            }
+            $details = contactDetails($kind, $details);
         } else {
             check(
                 trim($details["reference"] ?? "") !== "",

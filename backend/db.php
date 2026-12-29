@@ -68,7 +68,7 @@ function recordEvent($cap, $type, $status, $details, $uid, $day)
     );
     query("UPDATE products SET state=? WHERE cap=?", $status, $cap);
 }
-function addProduct($p, $uid, $day)
+function validateProduct($p)
 {
     global $categories;
     foreach (
@@ -95,6 +95,10 @@ function addProduct($p, $uid, $day)
     ) {
         throw new DomainException("Invalid price or tax rate");
     }
+}
+function addProduct($p, $uid, $day)
+{
+    validateProduct($p);
     $cap = trim($p["cap"] ?? "") ?: label();
     if (
         !preg_match('/^CAP-\d{6,}$/D', $cap) ||

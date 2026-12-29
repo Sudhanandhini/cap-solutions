@@ -29,6 +29,7 @@ import {
   PackageMinus,
   Undo2,
   Trash2,
+  Pencil,
   History,
   FileSpreadsheet,
   Layers,
@@ -172,6 +173,32 @@ function DetailFields({ values, className = '' }) {
   );
 }
 
+function ContactFields({ kind, details = {}, today }) {
+  return (
+    <>
+      <h4>{kind === 'Sell' ? 'Seller' : 'Renter'} details</h4>
+      <div className="two">
+        <Field label="Name" name="name" defaultValue={details.name} />
+        <Field label="Company name" name="company" defaultValue={details.company} />
+        <Field label="Phone number" name="phone" type="tel" defaultValue={details.phone} />
+        <Field label="Email" name="email" type="email" defaultValue={details.email} />
+        {kind === 'Rental' && (
+          <>
+            <Field
+              label="Rental date from"
+              name="from"
+              type="date"
+              defaultValue={details.from || today}
+            />
+            <Field label="Rental date to" name="to" type="date" defaultValue={details.to} />
+          </>
+        )}
+      </div>
+      <Field label="Address" name="address" defaultValue={details.address} />
+    </>
+  );
+}
+
 function DeveloperCredit() {
   return (
     <footer className="developer-credit">
@@ -191,7 +218,7 @@ function DeveloperCredit() {
   );
 }
 
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 
 function Pagination({ total, current, onChange }) {
   const pages = Math.ceil(total / PAGE_SIZE);
@@ -243,8 +270,10 @@ function App() {
   const [data, set] = useState(null),
     [page, pageTo] = useState('Dashboard'),
     [modal, show] = useState(''),
+    [editId, setEditId] = useState(null),
     [q, setQuery] = useState(''),
     [filter, setFilter] = useState(''),
+    [movementDates, setMovementDates] = useState({}),
     [fullHistory, setFullHistory] = useState(false),
     [productFilters, setProductFilters] = useState({}),
     [listPage, setListPage] = useState(1),
@@ -262,7 +291,18 @@ function App() {
   const input = useRef(),
     content = useRef(),
     timer = useRef();
-  function open(m = '', cap = '') {
+  function open(m = '', cap = '', eventId = null) {
+    setEditId(eventId);
+    if (m === 'Edit Product') {
+      const product = index[cap];
+      cost(product.price);
+      rate(product.tax);
+      cat(product.category);
+      gpu(
+        product.config.Graphics ||
+          (product.config['Graphics model'] ? 'With graphic card' : 'Without graphic card'),
+      );
+    }
     fail('');
     choose(cap);
     show(m);
@@ -282,10 +322,15 @@ function App() {
     setProductFilters((previous) => ({ ...previous, [name]: value }));
     setListPage(1);
   }
+  function changeMovementDates(dates) {
+    setMovementDates(dates);
+    setListPage(1);
+  }
   function go(p, f = '') {
     open();
     pageTo(p);
     setFilter(p === 'Stock Movements' ? f : '');
+    setMovementDates({});
     setFullHistory(p === 'Stock Movements' && Boolean(f));
     setProductFilters(p === 'Products' ? { status: f } : {});
     search('');
@@ -386,6 +431,15 @@ function App() {
   const index = Object.fromEntries(products.map((p) => [p.cap, p])),
     p = index[code],
     unused = labels.filter((l) => !index[l]);
+  const editing = modal === 'Edit Product' ? p : null;
+  const transaction = editId && events.find((e) => e.cap === code && e.id === editId);
+  function backToProduct() {
+    open('Product Details', code);
+  }
+  function savedEdit() {
+    backToProduct();
+    notify('Changes saved');
+  }
   const device = (p, subtitle) => {
     const Icon =
       [Laptop, Monitor, Cpu, HardDrive, Mouse, Usb, Gpu, MemoryStick][categories.indexOf(p.category)] ||
@@ -449,8 +503,11 @@ function App() {
       p.category.toLowerCase().includes(deviceTerm) &&
       matches(p, q),
   );
+  const { from = '', to = '' } = movementDates;
+  const invalidDates = Boolean(from && to && from > to);
   const history = events.filter(
     (e) =>
+      (!stock || ((!from || e.day >= from) && (!to || e.day <= to))) &&
       (stock
         ? !filter ||
           (filter === 'Stock In'
@@ -460,7 +517,8 @@ function App() {
               : e.kind === filter)
         : sales
           ? e.kind === 'Sell'
-          : e.kind === 'Rental') && matches([e, index[e.cap].name, index[e.cap].serial], q),
+          : e.kind === 'Rental') &&
+      matches([e, index[e.cap].name, index[e.cap].serial], q),
   );
   const byProduct = stock && !fullHistory;
   const latest = stock ? latestByCap(history) : null;
@@ -716,22 +774,57 @@ function App() {
                       Clear filters
                     </button>
                   )}
-                  {stock && (
-                    <select
-                      aria-label="Movement filter"
-                      value={filter}
-                      onChange={(e) => {
-                        setFilter(e.target.value);
-                        setListPage(1);
-                      }}
-                    >
-                      <option value="">All movements</option>
-                      {filters.map((f) => (
-                        <option key={f}>{f}</option>
-                      ))}
-                    </select>
-                  )}
                 </div>
+                {stock && (
+                  <div className="movement-filters" role="group" aria-label="Movement filters">
+                    <label>
+                      Movement type
+                      <select
+                        aria-label="Movement filter"
+                        value={filter}
+                        onChange={(e) => {
+                          setFilter(e.target.value);
+                          setListPage(1);
+                        }}
+                      >
+                        <option value="">All movements</option>
+                        {filters.map((f) => (
+                          <option key={f}>{f}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      From date
+                      <input
+                        type="date"
+                        value={from}
+                        max={to || undefined}
+                        aria-invalid={invalidDates}
+                        onChange={(e) => changeMovementDates({ from: e.target.value, to })}
+                      />
+                    </label>
+                    <label>
+                      To date
+                      <input
+                        type="date"
+                        value={to}
+                        min={from || undefined}
+                        aria-invalid={invalidDates}
+                        onChange={(e) => changeMovementDates({ from, to: e.target.value })}
+                      />
+                    </label>
+                    <button
+                      className="outline"
+                      disabled={!from && !to}
+                      onClick={() => changeMovementDates({})}
+                    >
+                      Clear dates
+                    </button>
+                  </div>
+                )}
+                {stock && invalidDates && (
+                  <p role="alert">Choose a To date on or after the From date.</p>
+                )}
                 {stock && (
                   <p className="stock-hint">
                     {byProduct
@@ -833,6 +926,9 @@ function App() {
                   {productsPage && !records.length && (
                     <p className="no-products">No products match these filters.</p>
                   )}
+                  {stock && !invalidDates && !records.length && (
+                    <p className="no-products">No stock movements match these filters.</p>
+                  )}
                 </div>
                 {pagination}
               </section>
@@ -900,6 +996,12 @@ function App() {
           <section key={modal} className="dialog" role="dialog" aria-modal="true" aria-label={modal}>
             <div className="between">
               <h3>{modal}</h3>
+              {modal === 'Product Details' && p && (
+                <button className="outline edit-product" onClick={() => open('Edit Product', code)}>
+                  <Pencil />
+                  Edit Product
+                </button>
+              )}
               <button className="plain" aria-label="Close" onClick={() => open()}>
                 <X />
               </button>
@@ -927,7 +1029,7 @@ function App() {
                 <button disabled={busy}>Create Admin</button>
               </form>
             )}
-            {modal === 'Add Product' && (
+            {(modal === 'Add Product' || editing) && (
               <form
                 onSubmit={submit((v) => {
                   const config = {};
@@ -936,6 +1038,14 @@ function App() {
                       config[k] = v[k];
                       delete v[k];
                     }
+                  if (editing) {
+                    if (editing.category === category) {
+                      for (const [key, value] of Object.entries(editing.config)) {
+                        if (!specs[category].includes(key)) config[key] = value;
+                      }
+                    }
+                    return api('editProduct', { ...v, cap: code, config }, savedEdit);
+                  }
                   api('add', { rows: [{ ...v, config }] }, () => {
                     go('Products');
                     notify('Product added');
@@ -943,42 +1053,61 @@ function App() {
                 })}
               >
                 <div className="two">
+                  {editing ? (
+                    <>
+                      <Field label="CAP Serial No." value={code} readOnly />
+                      <Field label="Location" value={editing.location} readOnly />
+                    </>
+                  ) : (
+                    <>
+                      <Field
+                        label="CAP Serial No."
+                        name="cap"
+                        list="codes"
+                        placeholder="Scan or type barcode"
+                        value={code}
+                        onChange={(e) => choose(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') e.preventDefault();
+                        }}
+                      />
+                      <datalist id="codes">
+                        {unused.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </datalist>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="outline"
+                        onClick={() => api('generate', { count: 1 }, (d) => choose(d.generated[0]))}
+                      >
+                        <Barcode />
+                        Generate Barcode
+                      </button>
+                    </>
+                  )}
                   <Field
-                    label="CAP Serial No."
-                    name="cap"
-                    list="codes"
-                    placeholder="Scan or type barcode"
-                    value={code}
-                    onChange={(e) => choose(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') e.preventDefault();
-                    }}
+                    label="Condition"
+                    name="condition"
+                    defaultValue={editing?.condition}
+                    options={['Fresh', 'Refurbished']}
                   />
-                  <datalist id="codes">
-                    {unused.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
-                  </datalist>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    className="outline"
-                    onClick={() => api('generate', { count: 1 }, (d) => choose(d.generated[0]))}
-                  >
-                    <Barcode />
-                    Generate Barcode
-                  </button>
-                  <Field label="Condition" name="condition" options={['Fresh', 'Refurbished']} />
                   <Field
                     label="Device category"
                     name="category"
                     options={categories}
+                    value={category}
                     onChange={(e) => cat(e.target.value)}
                   />
-                  <Field label="Product name" name="name" />
-                  <Field label="Product serial no." name="serial" />
-                  <Field label="Location" name="location" defaultValue="Main Store" />
-                  <Field label="Supplier for GRN" name="supplier" optional />
+                  <Field label="Product name" name="name" defaultValue={editing?.name} />
+                  <Field label="Product serial no." name="serial" defaultValue={editing?.serial} />
+                  {!editing && (
+                    <>
+                      <Field label="Location" name="location" defaultValue="Main Store" />
+                      <Field label="Supplier for GRN" name="supplier" optional />
+                    </>
+                  )}
                 </div>
                 <h4>Configuration</h4>
                 <div className="two" key={category}>
@@ -993,7 +1122,13 @@ function App() {
                         onChange={(e) => gpu(e.target.value)}
                       />
                     ) : k !== 'Graphics model' || graphics === 'With graphic card' ? (
-                      <Field key={k} label={k} name={k} optional />
+                      <Field
+                        key={k}
+                        label={k}
+                        name={k}
+                        defaultValue={editing?.category === category ? editing.config[k] : undefined}
+                        optional
+                      />
                     ) : null,
                   )}
                 </div>
@@ -1021,7 +1156,14 @@ function App() {
                 </div>
                 <div className="between">
                   <b>With tax · {taxed({ price, tax })}</b>
-                  <button disabled={busy}>Save Product</button>
+                  <div className="row">
+                    {editing && (
+                      <button type="button" className="outline" onClick={backToProduct}>
+                        Cancel
+                      </button>
+                    )}
+                    <button disabled={busy}>{editing ? 'Save Changes' : 'Save Product'}</button>
+                  </div>
                 </div>
               </form>
             )}
@@ -1036,9 +1178,11 @@ function App() {
                     'CAP serial no.': p.cap,
                     'Product serial no.': p.serial,
                     Location: p.location,
-                    ...p.config,
                   }}
                 />
+                {Object.keys(p.config).length > 0 && (
+                  <DetailFields className="spec-fields" values={p.config} />
+                )}
                 <DetailFields
                   className="price-strip"
                   values={{
@@ -1073,24 +1217,59 @@ function App() {
                     .filter((e) => e.cap === code)
                     .map((e) => (
                       <div className="history-item" key={e.id}>
-                        <div className="between">
+                        <div className="history-heading">
                           <div>
                             <b>{e.kind}</b> · {e.admin}
                           </div>
                           <time>{e.day}</time>
+                          {['Sell', 'Rental'].includes(e.kind) && (
+                            <button
+                              className="link"
+                              onClick={() =>
+                                open(e.kind === 'Sell' ? 'Edit Sale' : 'Edit Rental', code, e.id)
+                              }
+                            >
+                              <Pencil />
+                              {e.kind === 'Sell' ? 'Edit Sale' : 'Edit Rental'}
+                            </button>
+                          )}
                         </div>
-                        {Object.entries(e.details)
-                          .filter(([, v]) => v)
-                          .map(([k, v]) => (
-                            <div className="history-field" key={k}>
-                              <span>{k.replace(/([A-Z])/g, ' $1')}</span>
-                              <div>{v}</div>
-                            </div>
-                          ))}
+                        <div className="history-fields">
+                          {Object.entries(e.details)
+                            .filter(([, v]) => v)
+                            .map(([k, v]) => (
+                              <div className="history-field" key={k}>
+                                <span>
+                                  {{ from: 'Rental from', to: 'Rental to' }[k] ||
+                                    k.replace(/([A-Z])/g, ' $1')}
+                                </span>
+                                <div>{v}</div>
+                              </div>
+                            ))}
+                        </div>
                       </div>
                     ))}
                 </div>
               </div>
+            )}
+            {transaction && (
+              <form
+                onSubmit={submit((details) =>
+                  api('editTransaction', { id: transaction.id, cap: code, details }, savedEdit),
+                )}
+              >
+                <div className="between product-summary">
+                  {device(p, p.cap + ' · ' + p.serial)}
+                  <time>{transaction.day}</time>
+                </div>
+                <ContactFields kind={transaction.kind} details={transaction.details} today={today} />
+                <div className="form-actions">
+                  <button className="outline" type="button" onClick={backToProduct}>
+                    Cancel
+                  </button>
+                  <button disabled={busy}>Save Changes</button>
+                </div>
+              </form>
             )}
             {modal === 'Record Movement' && (
               <form
@@ -1114,22 +1293,7 @@ function App() {
                   onChange={(e) => choose(e.target.value.split(' · ')[0])}
                 />
                 {['Sell', 'Rental'].includes(kind) ? (
-                  <>
-                    <h4>{kind === 'Sell' ? 'Seller' : 'Renter'} details</h4>
-                    <div className="two">
-                      <Field label="Name" name="name" />
-                      <Field label="Company name" name="company" />
-                      <Field label="Phone number" name="phone" type="tel" />
-                      <Field label="Email" name="email" type="email" />
-                      {kind === 'Rental' && (
-                        <>
-                          <Field label="Rental date from" name="from" type="date" defaultValue={today} />
-                          <Field label="Rental date to" name="to" type="date" />
-                        </>
-                      )}
-                    </div>
-                    <Field label="Address" name="address" />
-                  </>
+                  <ContactFields kind={kind} today={today} />
                 ) : (
                   <Field
                     key={kind}

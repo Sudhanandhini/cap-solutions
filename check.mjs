@@ -59,6 +59,30 @@ try {
   await click('Confirm Rental');
   await see('Rented');
   await page.locator('tbody tr').first().click();
+  await click('Edit Product');
+  assert.equal(await page.locator('input[name=RAM]').inputValue(), '8GB');
+  await fill('RAM', '16 GB');
+  await fill('price', '1500');
+  await click('Save Changes');
+  await see('16 GB');
+  await see('₹1,770.00');
+  await click('Edit Rental');
+  await fill('to', '2001-01-01');
+  await click('Save Changes');
+  await see('End date precedes start date');
+  await fill('to', '2031-02-01');
+  await fill('name', 'Updated Renter');
+  await click('Save Changes');
+  await see('Updated Renter');
+  await see('2031-02-01');
+  assert.equal(await page.locator('.history-item').count(), 2);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.locator('.dialog').evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await click('Edit Product');
+  await fill('name', 'Discarded');
+  await click('Cancel');
+  assert.equal(await page.getByText('Discarded').count(), 0);
+  await page.setViewportSize({ width: 1280, height: 850 });
   await click('Rental Return');
   await fill('reference', 'Returned');
   await click('Confirm Rental Return');
@@ -68,6 +92,15 @@ try {
   await contact();
   await click('Confirm Sell');
   await see('Sold');
+  await page.locator('tbody tr').first().click();
+  await click('Edit Sale');
+  await fill('company', 'Updated Company');
+  await click('Save Changes');
+  await see('Updated Company');
+  await see('Updated Renter');
+  assert.equal(await page.locator('.history-item').count(), 4);
+  await click('Close');
+  console.log('Product, rental and sale edits passed');
   for (const [action, status] of [
     ['Sales Return', 'Stock on Hand'],
     ['Stock Transfer', 'Stock on Hand'],
