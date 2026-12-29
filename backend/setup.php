@@ -2,6 +2,7 @@
 if (PHP_SAPI !== "cli") {
     exit();
 }
+define("CAP_SETUP", true);
 require __DIR__ . "/db.php";
 $schema = file_get_contents(__DIR__ . "/schema.sql");
 if (!$schema) {

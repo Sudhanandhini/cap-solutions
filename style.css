@@ -247,12 +247,14 @@ kbd {
 }
 .bell {
   position: relative;
-  margin: 0 7px;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
 }
 .bell span {
   position: absolute;
-  top: -9px;
-  left: 12px;
+  top: 0;
+  right: 0;
   background: #bf2455;
   color: white;
   border: 2px solid white;
@@ -588,11 +590,21 @@ i {
   padding: 22px;
 }
 .scroll {
+  container-type: inline-size;
   overflow: auto;
   margin-top: 18px;
 }
 .recent .scroll {
   margin: 0;
+}
+@media (min-width: 701px) {
+  .recent .scroll {
+    container-type: normal;
+  }
+  .recent table {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 table {
   font-size: 12px;
@@ -1007,6 +1019,7 @@ h4 {
   border-radius: 8px;
 }
 .toast {
+  max-width: calc(100vw - 50px);
   position: fixed;
   bottom: 25px;
   right: 25px;
@@ -1078,6 +1091,34 @@ h4 {
 .labels button {
   margin: auto;
 }
+@media screen {
+  .labels > div,
+  .barcode-panel form label {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .barcode svg {
+    max-width: 100%;
+    height: auto;
+  }
+  .barcode-panel form.row {
+    align-items: end;
+  }
+  .barcode-panel form.row :is(label, button) {
+    margin: 0;
+  }
+  .barcode-panel input {
+    width: 94px;
+    height: 42px;
+  }
+  .rank {
+    overflow-wrap: anywhere;
+  }
+  .metric strong {
+    width: fit-content;
+    max-width: 100%;
+  }
+}
 center {
   padding: 20vh;
 }
@@ -1093,6 +1134,12 @@ center {
   }
 }
 @media (max-width: 1220px) {
+  nav button,
+  .logout {
+    padding: 0 10px;
+    font-size: 13px;
+    gap: 10px;
+  }
   aside {
     width: 210px;
     padding: 0 10px;
@@ -1219,13 +1266,53 @@ center {
     padding-left: 10px;
   }
   header {
-    gap: 11px;
+    gap: 8px;
     height: 65px;
   }
 }
 @media (max-width: 700px) {
+  header {
+    padding: 0 12px;
+  }
+  header > .plain:first-child {
+    width: 34px;
+    height: 44px;
+  }
+  .profile {
+    padding-left: 5px;
+  }
+  .search {
+    min-width: 0;
+    padding: 0 8px;
+    gap: 6px;
+  }
+  .search input {
+    text-overflow: ellipsis;
+  }
+  .heading .row:has(button + button) {
+    width: 100%;
+  }
+  .heading .row:has(button + button) button {
+    flex: 1 0 auto;
+  }
+  article > section {
+    padding: 16px;
+  }
+  .dialog .between:first-child h3 {
+    min-width: 0;
+  }
+  .dialog .edit-product,
+  .dialog .plain {
+    flex-shrink: 0;
+  }
+  .dialog .between:last-child .row {
+    margin-left: auto;
+  }
+  .metric small {
+    font-size: 10px;
+  }
   .metrics {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .metric:last-child {
     grid-column: 1 / -1;
@@ -1275,7 +1362,7 @@ center {
   }
   .spark {
     right: 10px;
-    bottom: 12px;
+    bottom: 25px;
   }
   .chart {
     font-size: 9px;
@@ -1396,8 +1483,155 @@ center {
 @media (max-width: 700px) {
   .movement-filters,
   .product-filters {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+  .product-filters label:last-of-type,
+  .movement-filters label:first-child,
+  .movement-filters button {
+    grid-column: 1 / -1;
+  }
+  .movement-filters input {
+    padding-inline: 5px;
+  }
+  .product-filters select {
+    padding-inline: 6px;
+  }
+}
+@container (max-width: 830px) {
+  .scroll table,
+  .scroll tbody {
+    display: block;
+    white-space: normal;
+  }
+  .scroll thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .scroll tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+    padding: 14px 0;
+    border-top: 1px solid var(--border);
+    position: relative;
+  }
+  .recent .scroll tbody tr {
+    padding-inline: 16px;
+  }
+  .scroll tbody tr td {
+    padding: 0;
+    border: 0;
+    overflow-wrap: anywhere;
+  }
+  .scroll tbody tr td:first-child {
+    grid-column: 1 / -1;
+    padding-right: 22px;
+    font-size: 13px;
+  }
+  .scroll .row-arrow {
+    position: absolute;
+    top: 22px;
+    right: 0;
+  }
+  .scroll td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--gray);
+    font-size: 11px;
+    margin-bottom: 2px;
+  }
+  .scroll .badge {
+    margin: 0;
+  }
+  .scroll td[data-label='Rental period'] {
+    grid-column: 1 / -1;
+  }
+}
+@container (min-width: 470px) and (max-width: 830px) {
+  .scroll tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .scroll td[data-label='Rental period'] {
+    grid-column: span 2;
+  }
+}
+@container (min-width: 831px) {
+  .scroll table {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .scroll .badge,
+  .scroll td[data-label='Date'],
+  .scroll td[data-label='CAP serial'] {
+    white-space: nowrap;
+  }
+}
+@media (max-width: 359px) {
+  .movement-filters,
+  .product-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .list-heading .tabs button {
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .heading .row:has(button + button) button {
+    padding-inline: 6px;
+    font-size: 11px;
+  }
+  .dialog > .between:first-child {
+    flex-wrap: wrap;
+  }
+  .overlay {
+    padding-inline: 7px;
+  }
+  .dialog {
+    --inset: 12px;
+  }
+  .dialog .edit-product svg {
+    display: none;
+  }
+  .grid .between {
+    flex-wrap: wrap;
+  }
+  .metric {
+    padding-inline: 9px;
+  }
+  .metric .spark {
+    width: 30%;
+  }
+  .shell .developer-credit {
+    font-size: 10px;
+    padding: 10px 5px;
+  }
+  header {
+    gap: 3px;
+    padding: 0 6px;
+  }
+  .login section {
+    padding: 20px;
+  }
+}
+@media (max-height: 480px) {
+  header {
+    height: 50px;
+  }
+  .shell .developer-credit {
+    padding-block: 5px;
+  }
+  .dialog form .between:last-child,
+  .dialog .form-actions {
+    position: static;
+  }
+  .dialog > .between:first-child {
+    padding-block: 8px;
+  }
+  .dialog {
+    scroll-padding-block: 60px 12px;
   }
 }
 .pagination,
@@ -1426,6 +1660,54 @@ center {
   background: white;
   border: 1px solid var(--border);
   color: inherit;
+}
+.backup-panel .between {
+  flex-wrap: wrap;
+}
+.backup-panel h3,
+.backup-file .rank > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.backup-panel h3 svg,
+.backup-file .rank svg {
+  color: var(--purple);
+}
+.backup-info {
+  padding: 16px;
+  border-radius: 12px;
+  background: #faf5fc;
+  overflow-wrap: anywhere;
+}
+.backup-file {
+  border-top: 1px solid var(--border);
+}
+.backup-file form {
+  align-items: end;
+  margin-top: 0;
+}
+.backup-file form :is(label, button) {
+  margin: 0;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  .backup-panel .backup-info {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-height: 830px) and (min-width: 901px) {
+  nav small,
+  nav small:first-child {
+    margin-block: 14px 8px;
+  }
+  nav button {
+    height: 40px;
+    margin-bottom: 3px;
+  }
+  nav {
+    margin-bottom: 12px;
+  }
 }
 @media print {
   .developer-credit,

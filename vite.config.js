@@ -6,6 +6,8 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     proxy: { '/api.php': 'http://127.0.0.1:8096' },
-    fs: { deny: ['**/backend/**', '**/.env*', '**/.git/**'] },
+    fs: {
+      deny: ['**/backend/**', '**/.env*', '**/.git/**', '**/*.sql', '**/*.sql.gz', '**/dist/*.php'],
+    },
   },
 });

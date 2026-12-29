@@ -31,6 +31,7 @@ import {
   Trash2,
   Pencil,
   History,
+  DatabaseBackup,
   FileSpreadsheet,
   Layers,
   ArrowRight,
@@ -42,6 +43,7 @@ import sidebarLogo from './cap-solutions.svg';
 import Dashboard from './Dashboard';
 import { flow, inventoryAlerts, latestByCap } from './inventory';
 import Notifications from './Notifications';
+import Backups from './Backups';
 import '@fontsource/poppins/latin-400.css';
 import '@fontsource/poppins/latin-500.css';
 import '@fontsource/poppins/latin-600.css';
@@ -57,6 +59,7 @@ const nav = [
   ['Rentals', CalendarClock],
   ['Import / Export', FileSpreadsheet],
   ['Manage Users', Users],
+  ['Backups', DatabaseBackup],
 ];
 const actions = {
   'Stock on Hand': [
@@ -261,6 +264,9 @@ async function requestInventory(action, fields = {}, signal) {
     body: JSON.stringify({ ...fields, action }),
     signal,
   });
+  if (action === 'downloadBackup' && res.ok && res.headers.get('content-type') === 'application/octet-stream') {
+    return res.blob();
+  }
   const result = await res.json();
   if (result.error) throw Error(result.error);
   return result;
@@ -348,7 +354,7 @@ function App() {
     try {
       const d = await requestInventory(action, fields);
       set(d);
-      if (action === 'logout') {
+      if (action === 'logout' || action === 'login') {
         go('Dashboard');
         print([]);
       }
@@ -463,23 +469,23 @@ function App() {
   const productRow = (p, short = false) => (
     <tr key={p.cap} onClick={() => open('Product Details', p.cap)}>
       <td>{device(p)}</td>
-      <td>{p.cap}</td>
+      <td data-label="CAP serial">{p.cap}</td>
       {!short && (
         <>
-          <td>{p.serial}</td>
-          <td>{p.category}</td>
+          <td data-label="Serial no.">{p.serial}</td>
+          <td data-label="Category">{p.category}</td>
         </>
       )}
-      <td>
+      <td data-label="Condition">
         <Badge value={p.condition} />
       </td>
-      <td>
+      <td data-label="Status">
         <Badge value={p.state} />
       </td>
       {!short && (
         <>
-          <td>{taxed(p)}</td>
-          <td>
+          <td data-label="With tax">{taxed(p)}</td>
+          <td className="row-arrow">
             <ChevronRight size={16} />
           </td>
         </>
@@ -592,7 +598,7 @@ function App() {
         <img className="sidebar-logo" src={sidebarLogo} alt="CAP Solutions — Grow Together" />
         <nav>
           {nav.map(([n, Icon], i) =>
-            i === 7 && user.role !== 'Super Admin' ? null : (
+            ['Manage Users', 'Backups'].includes(n) && user.role !== 'Super Admin' ? null : (
               <React.Fragment key={n}>
                 {[0, 4, 6].includes(i) && (
                   <small>{i === 0 ? 'Main Menu' : i === 4 ? 'Transactions' : 'Management'}</small>
@@ -621,6 +627,7 @@ function App() {
             <input
               ref={input}
               placeholder="Search products..."
+              aria-label="Search products"
               value={q}
               onChange={(e) => {
                 if (!productsPage && !stock && !sales && !rental) go('Products');
@@ -628,7 +635,7 @@ function App() {
               }}
             />
             {q ? (
-              <button className="plain" onClick={() => search('')}>
+              <button className="plain" aria-label="Clear search" onClick={() => search('')}>
                 <X />
               </button>
             ) : (
@@ -677,9 +684,12 @@ function App() {
               </div>
             </div>
             {!modal && alert}
+            {page === 'Backups' && user.role === 'Super Admin' && (
+              <Backups request={requestInventory} today={today} demo={data.demo} />
+            )}
             {home && <Dashboard {...{ data, go, productRow, device }} />}
             {bar && (
-              <section>
+              <section className="barcode-panel">
                 <h3>Generate barcodes</h3>
                 <p>Print and attach a CAP label, then scan or select it when adding a product.</p>
                 <form
@@ -907,18 +917,20 @@ function App() {
                         : visibleRows.map((e) => (
                             <tr key={e.id} onClick={() => open('Product Details', e.cap)}>
                               <td>{device(index[e.cap])}</td>
-                              <td>{e.cap}</td>
-                              <td>{e.kind}</td>
+                              <td data-label="CAP serial">{e.cap}</td>
+                              <td data-label="Movement">{e.kind}</td>
                               {stock && (
-                                <td>
+                                <td data-label={byProduct ? 'Current status' : 'Status after'}>
                                   <Badge value={byProduct ? index[e.cap].state : e.state} />
                                 </td>
                               )}
-                              <td>{e.day}</td>
-                              <td>
+                              <td data-label="Date">{e.day}</td>
+                              <td data-label="Reference">
                                 {e.details.name || e.details.reference || e.details.supplier || '—'}
                               </td>
-                              <td>{rental ? e.details.from + ' – ' + e.details.to : e.admin}</td>
+                              <td data-label={rental ? 'Rental period' : 'Recorded by'}>
+                                {rental ? e.details.from + ' – ' + e.details.to : e.admin}
+                              </td>
                             </tr>
                           ))}
                     </tbody>

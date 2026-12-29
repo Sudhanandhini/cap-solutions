@@ -1,4 +1,9 @@
 <?php
+ini_set("display_errors", "0");
+umask(0077);
+header("Cache-Control: no-store");
+header("X-Content-Type-Options: nosniff");
+header("X-Frame-Options: DENY");
 header("Content-Type: application/json");
 function respond($data)
 {
@@ -26,8 +31,14 @@ function contactDetails($kind, $details)
     check(filter_var($result["email"], FILTER_VALIDATE_EMAIL), "Invalid email");
     if ($kind === "Rental") {
         foreach (["from", "to"] as $key) {
-            $date = DateTimeImmutable::createFromFormat("!Y-m-d", $result[$key]);
-            check($date && $date->format("Y-m-d") === $result[$key], "Invalid rental date");
+            $date = DateTimeImmutable::createFromFormat(
+                "!Y-m-d",
+                $result[$key],
+            );
+            check(
+                $date && $date->format("Y-m-d") === $result[$key],
+                "Invalid rental date",
+            );
         }
         check($result["from"] <= $result["to"], "End date precedes start date");
     }
@@ -35,13 +46,17 @@ function contactDetails($kind, $details)
 }
 try {
     require __DIR__ . "/db.php";
+    require __DIR__ . "/backups.php";
+    require __DIR__ . "/auth.php";
     check(
         $_SERVER["REQUEST_METHOD"] === "POST" &&
-            ($_SERVER["HTTP_X_CAP"] ?? "") === "1",
+            ($_SERVER["HTTP_X_CAP"] ?? "") === "1" &&
+            ($_SERVER["HTTP_SEC_FETCH_SITE"] ?? "") !== "cross-site",
         "Invalid request",
     );
     session_name($demo ? "capdemo" : "capsession");
     session_start([
+        "cache_limiter" => "",
         "cookie_httponly" => true,
         "cookie_samesite" => "Strict",
         "cookie_secure" => !empty($_SERVER["HTTPS"]),
@@ -49,23 +64,50 @@ try {
     ]);
     $p = json_decode(file_get_contents("php://input"), true);
     $action = $p["action"] ?? "";
+    check(
+        in_array(
+            $action,
+            [
+                "login",
+                "logout",
+                "load",
+                "user",
+                "generate",
+                "add",
+                "editProduct",
+                "editTransaction",
+                "move",
+                "backups",
+                "backupNow",
+                "downloadBackup",
+            ],
+            true,
+        ),
+        "Invalid request",
+    );
     if ($action === "logout") {
-        session_destroy();
+        endSession();
         respond(["demo" => $demo]);
     }
     if ($action === "login") {
-        $identifier = trim($p["login"] ?? $p["email"] ?? "");
-        $u = query(
-            "SELECT * FROM users WHERE email=? OR (role='Super Admin' AND name=?)",
-            $identifier,
-            $identifier,
-        )->fetch();
-        check(
-            $u && password_verify($p["password"] ?? "", $u["password"]),
-            "Incorrect username, email or password",
+        $id = verifyLogin(
+            $p["login"] ?? ($p["email"] ?? ""),
+            $p["password"] ?? "",
         );
         session_regenerate_id(true);
-        $_SESSION["authenticated_id"] = $u["id"];
+        $_SESSION = [
+            "authenticated_id" => $id,
+            "database" => $name,
+            "issued" => time(),
+        ];
+    }
+    if (
+        isset($_SESSION["authenticated_id"]) &&
+        (($_SESSION["database"] ?? "") !== $name ||
+            time() - ($_SESSION["issued"] ?? 0) >= 28800)
+    ) {
+        endSession();
+        respond(["demo" => $demo]);
     }
     $uid = $_SESSION["authenticated_id"] ?? 0;
     $user = query(
@@ -77,6 +119,37 @@ try {
     }
     $super = $user["role"] === "Super Admin";
     $today = date("Y-m-d");
+    if (in_array($action, ["backups", "backupNow", "downloadBackup"], true)) {
+        if (!$super) {
+            http_response_code(403);
+            throw new DomainException("Super Admin access required");
+        }
+        $dir = privateDirectory("backups");
+        if ($action === "downloadBackup") {
+            $path = backupFiles($dir)[$p["date"] ?? ""] ?? null;
+            check($path, "Backup unavailable");
+            $id = verifyLogin(
+                $user["email"] ?: $user["name"],
+                $p["password"] ?? "",
+            );
+            check($id === $uid, "Password confirmation failed");
+            session_write_close();
+            header("Content-Type: application/octet-stream");
+            header(
+                'Content-Disposition: attachment; filename="' .
+                    $name .
+                    "-" .
+                    basename($path) .
+                    '"',
+            );
+            readfile($path);
+            exit();
+        }
+        if ($action === "backupNow") {
+            saveBackup($dir, $today);
+        }
+        respond(backupListing($dir));
+    }
     $db->beginTransaction();
     if ($action === "user") {
         check($super, "Super Admin access required");
@@ -116,7 +189,10 @@ try {
     }
     if ($action === "editProduct") {
         $cap = $p["cap"];
-        $current = query("SELECT location FROM products WHERE cap=? FOR UPDATE", $cap)->fetch();
+        $current = query(
+            "SELECT location FROM products WHERE cap=? FOR UPDATE",
+            $cap,
+        )->fetch();
         check($current, "Product not found");
         $p["location"] = $current["location"];
         validateProduct($p);
@@ -126,18 +202,32 @@ try {
         }
         query(
             "UPDATE products SET serial=?, category=?, item_condition=?, name=?, price=?, tax=?, config=? WHERE cap=?",
-            trim($p["serial"]), $p["category"], $p["condition"], trim($p["name"]),
-            $p["price"], $p["tax"], json_encode($p["config"]), $cap,
+            trim($p["serial"]),
+            $p["category"],
+            $p["condition"],
+            trim($p["name"]),
+            $p["price"],
+            $p["tax"],
+            json_encode($p["config"]),
+            $cap,
         );
     }
     if ($action === "editTransaction") {
         $event = query(
             "SELECT kind FROM movements WHERE id=? AND cap=? FOR UPDATE",
-            $p["id"], $p["cap"],
+            $p["id"],
+            $p["cap"],
         )->fetch();
-        check($event && in_array($event["kind"], ["Sell", "Rental"], true), "Sale or rental not found");
+        check(
+            $event && in_array($event["kind"], ["Sell", "Rental"], true),
+            "Sale or rental not found",
+        );
         $details = contactDetails($event["kind"], $p["details"]);
-        query("UPDATE movements SET details=? WHERE id=?", json_encode($details), $p["id"]);
+        query(
+            "UPDATE movements SET details=? WHERE id=?",
+            json_encode($details),
+            $p["id"],
+        );
     }
     if ($action === "move") {
         $cap = $p["cap"];

@@ -8,7 +8,8 @@
     "dev": "node dev.js",
     "build": "vite build && node build.js",
     "setup": "php backend/setup.php",
-    "prisma:validate": "prisma validate --schema backend/schema.prisma"
+    "prisma:validate": "prisma validate --schema backend/schema.prisma",
+    "test:responsive": "node responsive.mjs"
   },
   "keywords": [],
   "author": "",
@@ -29,5 +30,15 @@
     "@prettier/plugin-php": "^0.26.0",
     "prettier": "^3.10.3",
     "prisma": "^6.19.3"
+  },
+  "overrides": {
+    "exceljs": {
+      "unzipper": "0.12.5",
+      "uuid": "11.1.1"
+    },
+    "@prisma/config": {
+      "effect": "3.22.6",
+      "deepmerge-ts": "8.0.3"
+    }
   }
 }

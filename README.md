@@ -37,6 +37,16 @@ For deployment run `npm run build`. Serve only the contents of dist at the site 
 4. Dashboard totals and rankings cover all records. Total Products includes retired devices. Stock In includes receipts and returns. Stock Out counts all issues from available stock. Stock on Hand counts available devices. The date selector changes the Stock Movement chart only.
 5. Import / Export provides an XLSX template with category and condition dropdowns. Import up to 2,000 new items per batch. Leave CAP numbers empty to create labels or use previously generated unused numbers. Invalid or duplicate rows roll back the batch. Export includes configuration, status and tax-inclusive prices. Transaction history is stored in the database separately.
 
+## Daily backups
+
+Super Admin → Backups lists the current database's SQL files and last successful scheduled run. **Back up now** replaces today's snapshot after a successful dump. **Download SQL** requires the Super Admin password. The SQL contains customer details and password hashes. Keep the files private. The local files are unencrypted, so keep an encrypted copy on separate storage for disaster recovery.
+
+On this Windows installation, snapshots are in `%LOCALAPPDATA%\CAP Solutions\backups\<database>`. The two installed Windows tasks target live inventory at 02:00 and demo inventory at 02:05 daily, local Windows time. The user must be signed in, the project available and MySQL running. The tasks are configured to catch up when available and retry failures three times at 30-minute intervals. If a day is missed, seven successful dates are retained. No inventory rows are removed.
+
+On a new Windows installation, run `./backend/schedule.ps1 -IncludeDemo` once to register both tasks, or omit the switch for live only. For other schedulers, run `php backend/backup.php --scheduled` daily (add `--demo` for demo). Set CAP_DATA_DIR to a private absolute path outside the project and web root for systems without LOCALAPPDATA. The web app and scheduled jobs must resolve the same directory and database credentials. Set CAP_MYSQLDUMP to the absolute path of the mysqldump executable if outside XAMPP. Both settings support process variables or the root .env. Production deployment requires the CLI scripts outside the public dist directory.
+
+To verify or recover, create a separate empty UTF-8 database, select it in phpMyAdmin and import the SQL file. Check the users, labels, products and movements tables before switching the app to that database. The backup excludes application files and environment configuration.
+
 ## Checks
 
 With Chrome installed and Vite running at http://127.0.0.1:5173, run `npm test`. Tests start PHP on port 8097 and create a timestamped cap_solutions_test_ database with sample data for inspection. The test account uses a random password. The browser checks sign-in, worker permissions, stock movements, Excel and dashboard widths. Physical printer and scanner testing is separate.
