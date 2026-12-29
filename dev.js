@@ -1,0 +1,10 @@
+import { spawn, execFileSync } from 'node:child_process';
+import { createServer } from 'vite';
+process.env.CAP_DEMO = process.argv.includes('--live') ? '0' : '1';
+if (process.env.CAP_DEMO === '1') execFileSync('php', ['backend/setup.php'], { stdio: 'inherit' });
+const php = spawn('php', ['-S', '127.0.0.1:8096', 'backend/api.php'], { stdio: 'inherit' });
+php.on('exit', (code) => process.exit(code ?? 0));
+process.on('exit', () => php.kill());
+const vite = await createServer();
+await vite.listen();
+vite.printUrls();

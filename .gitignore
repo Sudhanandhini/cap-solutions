@@ -1,0 +1,26 @@
+# Dependencies and builds
+node_modules/
+vendor/
+dist/
+.vite/
+
+# Local settings and secrets
+.env*
+!.env.example
+!.env.*.example
+
+# Logs and test output
+*.log
+coverage/
+playwright-report/
+test-results/
+
+# Inventory exports
+*.xlsx
+
+# Editor and OS files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db

@@ -1,0 +1,31 @@
+{
+  "name": "cap-solutions",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node check.mjs",
+    "dev": "node dev.js",
+    "build": "vite build && node build.js",
+    "setup": "php backend/setup.php"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/poppins": "^6.0.0",
+    "@vitejs/plugin-react": "^5.2.0",
+    "exceljs": "^4.4.0",
+    "jsbarcode": "^3.12.3",
+    "lucide-react": "^1.96.0",
+    "playwright": "^1.66.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^7.3.8"
+  },
+  "devDependencies": {
+    "@prettier/plugin-php": "^0.26.0",
+    "prettier": "^3.10.3"
+  }
+}
