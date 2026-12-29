@@ -56,8 +56,9 @@ export default function Backups({ request, today, demo }) {
         </div>
       </div>
       <p>
-        One SQL file per day. Backing up again replaces today’s file. After a successful backup, the
-        seven most recent dates are kept.
+        Each SQL backup includes every table and all its rows, including barcode PDFs, products,
+        labels, stock movements and users. A verified backup replaces today’s file. The seven most
+        recent backup dates are kept.
       </p>
       {listing && (
         <>

@@ -98,6 +98,8 @@ function runDatabaseDump($target)
         "--quick",
         "--skip-lock-tables",
         "--skip-add-drop-table",
+        "--complete-insert",
+        "--skip-extended-insert",
         "--hex-blob",
         "--default-character-set=utf8mb4",
         $name,
@@ -132,7 +134,18 @@ function runDatabaseDump($target)
     }
 }
 
-function verifyDump($path)
+function backupRowCounts()
+{
+    $counts = [];
+    $tables = query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($tables as $table) {
+        $quoted = str_replace("`", "``", $table);
+        $counts[$table] = (int) query("SELECT COUNT(*) FROM `$quoted`")->fetchColumn();
+    }
+    return $counts;
+}
+
+function verifyDump($path, $before)
 {
     $stream = fopen($path, "rb");
     if (!$stream) {
@@ -140,24 +153,37 @@ function verifyDump($path)
     }
     $tables = [];
     $complete = false;
+    $lineStart = true;
     try {
         while (($line = fgets($stream, 65536)) !== false) {
-            if (
-                preg_match(
-                    "/^CREATE TABLE `(users|labels|products|movements)` /",
-                    $line,
-                    $match,
-                )
-            ) {
-                $tables[$match[1]] = true;
+            // A PDF may span many read buffers. Count only real SQL line starts.
+            if ($lineStart && preg_match('/^(CREATE TABLE|INSERT INTO) `((?:[^`]|\x60\x60)+)` /', $line, $match)) {
+                $table = str_replace("``", "`", $match[2]);
+                if ($match[1] === "CREATE TABLE") {
+                    $tables[$table] = 0;
+                } elseif (isset($tables[$table])) {
+                    $tables[$table]++;
+                }
             }
-            $complete = str_starts_with($line, "-- Dump completed on ");
+            $complete = $lineStart && str_starts_with($line, "-- Dump completed on ");
+            $lineStart = str_ends_with($line, "\n");
         }
     } finally {
         fclose($stream);
     }
-    if (count($tables) !== 4 || !$complete) {
+    $required = ["users", "labels", "products", "movements", "barcode_pdfs"];
+    if (!$complete || array_diff($required, array_keys($tables)) || array_diff_key($before, $tables)) {
         throw new RuntimeException("Incomplete inventory dump");
+    }
+    foreach ($before as $table => $count) {
+        if ($tables[$table] !== $count) {
+            // Writes may have committed between the initial count and the snapshot.
+            $after ??= backupRowCounts();
+            if (!isset($after[$table]) || $tables[$table] < min($count, $after[$table])
+                || $tables[$table] > max($count, $after[$table])) {
+                throw new RuntimeException("Backup row count mismatch for $table");
+            }
+        }
     }
 }
 
@@ -169,8 +195,9 @@ function saveBackup($dir, $day, $scheduled = false)
     }
     $temp = "$dir/" . bin2hex(random_bytes(16)) . ".part";
     try {
+        $before = backupRowCounts();
         runDatabaseDump($temp);
-        verifyDump($temp);
+        verifyDump($temp, $before);
         if (!rename($temp, "$dir/inventory-$day.sql")) {
             throw new RuntimeException("Cannot publish backup");
         }

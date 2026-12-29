@@ -6,7 +6,7 @@ React and Vite with a PHP JSON endpoint, PDO MySQL and InnoDB. Requires Node 22.
 
 Copy `.env.example` to `.env` at the project root on a fresh checkout. Set `DATABASE_URL` to the MySQL connection URL and percent-encode special characters in credentials. Keep the file private. A process-level DATABASE_URL overrides it. The PHP DB_* overrides below do not affect Prisma.
 
-- `backend/schema.sql` defines users, labels, products and movements. Run `npm run setup` for tables and initial account creation, or import the SQL into a selected database for tables only.
+- `backend/schema.sql` defines users, labels, barcode_pdfs, products and movements. Run `npm run setup` for tables and initial account creation, or import the SQL into a selected database for tables only.
 - `backend/schema.prisma` maps those tables for Prisma. Run `npm run prisma:validate` to validate it. PHP uses PDO at runtime.
 - Both tools use the live database URL. The PHP demo uses the same server with the separate database name `cap_solutions_demo`.
 
@@ -31,11 +31,21 @@ For deployment run `npm run build`. Serve only the contents of dist at the site 
 
 ## Workflow
 
-1. Generate up to 100 Code 128 labels at a time. Print them and attach one per device. Select Add Product or scan the CAP label into the product form. Existing labels can be reprinted.
+1. Generate up to 100 Code 128 labels at a time. Print them and attach one per device. Select Add Product or scan the CAP label into the product form. For a custom label, type or scan one unique code (1–30 characters, starting with a letter or digit, also allowing dots, underscores and hyphens). Letters are stored in uppercase. Barcode PDFs saves each batch automatically, including new labels from Add Product and Excel imports (up to 100 labels per PDF). Search by code, product, device category or serial number and filter by usage and PDF creation date. Downloading a match retrieves the entire batch. Each Generate action creates a separate PDF dated with the creation time of the first label in IST, even when two batches share the same second. Run npm run setup to group previously unarchived labels by their original creation second when upgrading.
 2. Choose Fresh or Refurbished and a device category. Enter the manufacturer serial, configuration and price in INR. The tax percentage defaults to 18 and is editable per item. A supplier entry records Goods Receipt (GRN). Otherwise registration records Stock In.
 3. Select a product row for its complete history and available actions. Sales and rentals immediately reduce available stock. Rental dates describe the contract, and stock stays rented until Rental Return. The bell shows overdue rentals and returns due today or in the next three days. It also flags products tied for the most all-time sales when no unit of that model is on hand. Use Stock In for items returning from repair, employee allocation or dispatch. Transfers only change location. Disposal and purchase returns are final.
 4. Dashboard totals and rankings cover all records. Total Products includes retired devices. Stock In includes receipts and returns. Stock Out counts all issues from available stock. Stock on Hand counts available devices. The date selector changes the Stock Movement chart only.
 5. Import / Export provides an XLSX template with category and condition dropdowns. Import up to 2,000 new items per batch. Leave CAP numbers empty to create labels or use previously generated unused numbers. Invalid or duplicate rows roll back the batch. Export includes configuration, status and tax-inclusive prices. Transaction history is stored in the database separately.
+
+## Recycle Bin
+
+Run `npm run setup` once on an existing deployment before serving the updated API. It adds the recycle fields to existing tables without reseeding inventory.
+
+Both admin roles can select individual rows or all eligible rows on the current page. Use **Delete selected** and confirm. Open **Recycle Bin**, choose a record type, select records and choose **Restore**. Only a Super Admin can permanently delete records, with password confirmation. Deleted records stay in the bin until restored or permanently deleted. Existing SQL backups keep their original data until rotated.
+
+- Product deletion hides its history and reserves the serial and barcode. Permanent deletion removes its entire history, including previously deleted movements, and releases the barcode.
+- Stock Movements selects the movement shown in each row. Use History for earlier movements. Delete an opening receipt through its product. Sales and rentals include their linked returns. Changes recalculate stock and location. Conflicting histories cancel the whole operation.
+- Barcode PDFs selects matching unused labels in each batch. Removing or restoring labels updates the same PDF. A batch with no active labels disappears until a label is restored.
 
 ## Daily backups
 
@@ -45,7 +55,7 @@ On this Windows installation, snapshots are in `%LOCALAPPDATA%\CAP Solutions\bac
 
 On a new Windows installation, run `./backend/schedule.ps1 -IncludeDemo` once to register both tasks, or omit the switch for live only. For other schedulers, run `php backend/backup.php --scheduled` daily (add `--demo` for demo). Set CAP_DATA_DIR to a private absolute path outside the project and web root for systems without LOCALAPPDATA. The web app and scheduled jobs must resolve the same directory and database credentials. Set CAP_MYSQLDUMP to the absolute path of the mysqldump executable if outside XAMPP. Both settings support process variables or the root .env. Production deployment requires the CLI scripts outside the public dist directory.
 
-To verify or recover, create a separate empty UTF-8 database, select it in phpMyAdmin and import the SQL file. Check the users, labels, products and movements tables before switching the app to that database. The backup excludes application files and environment configuration.
+To verify or recover, create a separate empty UTF-8 database, select it in phpMyAdmin and import the SQL file. Check the users, labels, barcode_pdfs, products and movements tables before switching the app to that database. The backup excludes application files and environment configuration.
 
 ## Checks
 

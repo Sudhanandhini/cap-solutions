@@ -130,6 +130,8 @@ const data = {
   categories,
   events,
   labels: ['CAP-000955'],
+  trash: [{type:'product',item:'CAP-000999',cap:'CAP-000999',title:'Demo laptop',info:'SERIAL123',deleted_at:'2026-12-29 13:12:01'}],
+  pdfs: [{ id: 100, created: '2026-12-29 12:00:00', codes: ['CAP-000955'] }],
 };
 try {
   const page = await browser.newPage({ hasTouch: true });
@@ -167,6 +169,12 @@ try {
       const errors = await page.evaluate(() => {
         const failed = [];
         const rect = (el) => el.getBoundingClientRect();
+        const menu = document.querySelector('#device-categories');
+        if (menu) {
+          const input = rect(document.querySelector('[name=deviceQuery]'));
+          if (Math.abs(rect(menu).width - input.width) > 1 || Math.abs(rect(menu).left - input.left) > 1)
+            failed.push('Device dropdown misaligned');
+        }
         const visible = (el) => el.getClientRects().length > 0;
         const target = document.querySelector('.dialog') || document;
         const controls = target.querySelectorAll(
@@ -250,6 +258,10 @@ try {
   await click('Close');
   await nav('Products');
   await audit('products');
+  await page.locator('[name=deviceQuery]').click();
+  await page.locator('#device-categories').waitFor();
+  await audit('device-dropdown');
+  await page.keyboard.press('Escape');
   await click('Add Product');
   await audit('add');
   await click('Close');
@@ -277,6 +289,14 @@ try {
   await nav('Barcode Generator');
   await click('Show label');
   await audit('barcode');
+  await click('Barcode PDFs');
+  await audit('barcode-pdfs');
+  await nav('Recycle Bin');
+  await audit('recycle');
+  await page.getByLabel('Select page').check();
+  await click('Delete permanently');
+  await audit('purge');
+  await click('Cancel');
   await nav('Import / Export');
   await audit('excel');
   await nav('Manage Users');

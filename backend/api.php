@@ -16,6 +16,26 @@ function check($ok, $msg)
         throw new DomainException($msg);
     }
 }
+function stockTransitions()
+{
+    return [
+            "Stock on Hand" => [
+                "Sell" => "Sold",
+                "Rental" => "Rented",
+                "Stock Out" => "Dispatched",
+                "Asset Allocation" => "Allocated",
+                "Asset Disposal" => "Disposed",
+                "Repair / Service" => "Under Repair",
+                "Purchase Return" => "Returned to Supplier",
+                "Stock Transfer" => "Stock on Hand",
+            ],
+            "Sold" => ["Sales Return" => "Stock on Hand"],
+            "Rented" => ["Rental Return" => "Stock on Hand"],
+            "Allocated" => ["Stock In" => "Stock on Hand"],
+            "Under Repair" => ["Stock In" => "Stock on Hand"],
+            "Dispatched" => ["Stock In" => "Stock on Hand"],
+        ];
+}
 function contactDetails($kind, $details)
 {
     $fields = ["name", "email", "phone", "address", "company"];
@@ -46,6 +66,8 @@ function contactDetails($kind, $details)
 }
 try {
     require __DIR__ . "/db.php";
+    require __DIR__ . "/barcodes.php";
+    require __DIR__ . "/recycle.php";
     require __DIR__ . "/backups.php";
     require __DIR__ . "/auth.php";
     check(
@@ -73,6 +95,8 @@ try {
                 "load",
                 "user",
                 "generate",
+                "barcodePdf",
+                "recycle",
                 "add",
                 "editProduct",
                 "editTransaction",
@@ -118,6 +142,21 @@ try {
         respond(["demo" => $demo]);
     }
     $super = $user["role"] === "Super Admin";
+    if ($action === "recycle" && ($p["mode"] ?? "") === "purge") {
+        check($super, "Super Admin access required");
+        check(verifyLogin($user["email"] ?: $user["name"], $p["password"] ?? "") === $uid,
+            "Password confirmation failed");
+    }
+    if ($action === "barcodePdf") {
+        $id = filter_var($p["id"] ?? null, FILTER_VALIDATE_INT);
+        check($id > 0, "Select a barcode PDF");
+        $bytes = query("SELECT content FROM barcode_pdfs WHERE id=?", $id)->fetchColumn();
+        check($bytes, "Barcode PDF unavailable");
+        header("Content-Type: application/pdf");
+        header("Content-Disposition: inline; filename=\"CAP-barcodes-$id.pdf\"");
+        echo $bytes;
+        exit;
+    }
     $today = date("Y-m-d");
     if (in_array($action, ["backups", "backupNow", "downloadBackup"], true)) {
         if (!$super) {
@@ -151,6 +190,7 @@ try {
         respond(backupListing($dir));
     }
     $db->beginTransaction();
+    if ($action === "recycle") changeInventoryRecords($p);
     if ($action === "user") {
         check($super, "Super Admin access required");
         check(
@@ -167,9 +207,12 @@ try {
         );
     }
     if ($action === "generate") {
-        check($p["count"] >= 1 && $p["count"] <= 100, "Choose 1 to 100 labels");
-        for ($i = 0; $i < (int) $p["count"]; $i++) {
-            $generated[] = label();
+        $count = filter_var($p["count"] ?? 1, FILTER_VALIDATE_INT);
+        $manual = trim($p["manual"] ?? "");
+        check($count >= 1 && $count <= 100, "Choose 1 to 100 labels");
+        check($manual === "" || $count === 1, "Enter one custom barcode at a time");
+        for ($i = 0; $i < $count; $i++) {
+            label($manual);
         }
     }
     if ($action === "add") {
@@ -190,7 +233,7 @@ try {
     if ($action === "editProduct") {
         $cap = $p["cap"];
         $current = query(
-            "SELECT location FROM products WHERE cap=? FOR UPDATE",
+            "SELECT location FROM products WHERE cap=? AND deleted_at IS NULL FOR UPDATE",
             $cap,
         )->fetch();
         check($current, "Product not found");
@@ -214,7 +257,8 @@ try {
     }
     if ($action === "editTransaction") {
         $event = query(
-            "SELECT kind FROM movements WHERE id=? AND cap=? FOR UPDATE",
+            "SELECT m.kind FROM movements m JOIN products p ON p.cap=m.cap
+             WHERE m.id=? AND m.cap=? AND m.deleted_at IS NULL AND p.deleted_at IS NULL FOR UPDATE",
             $p["id"],
             $p["cap"],
         )->fetch();
@@ -232,27 +276,11 @@ try {
     if ($action === "move") {
         $cap = $p["cap"];
         $state = query(
-            "SELECT state FROM products WHERE cap=? FOR UPDATE",
+            "SELECT state FROM products WHERE cap=? AND deleted_at IS NULL FOR UPDATE",
             $cap,
         )->fetchColumn();
         $kind = $p["kind"];
-        $options = [
-            "Stock on Hand" => [
-                "Sell" => "Sold",
-                "Rental" => "Rented",
-                "Stock Out" => "Dispatched",
-                "Asset Allocation" => "Allocated",
-                "Asset Disposal" => "Disposed",
-                "Repair / Service" => "Under Repair",
-                "Purchase Return" => "Returned to Supplier",
-                "Stock Transfer" => "Stock on Hand",
-            ],
-            "Sold" => ["Sales Return" => "Stock on Hand"],
-            "Rented" => ["Rental Return" => "Stock on Hand"],
-            "Allocated" => ["Stock In" => "Stock on Hand"],
-            "Under Repair" => ["Stock In" => "Stock on Hand"],
-            "Dispatched" => ["Stock In" => "Stock on Hand"],
-        ];
+        $options = stockTransitions();
         check(
             isset($options[$state][$kind]),
             "This action is unavailable for the current stock status",
@@ -290,24 +318,36 @@ try {
             $today,
         );
     }
+    archiveBarcodes($newLabels);
     $db->commit();
     // Load products and their history from the same database snapshot.
     $db->beginTransaction();
     $products = query(
-        "SELECT *, item_condition AS `condition` FROM products ORDER BY received DESC,cap DESC",
+        "SELECT *, item_condition AS `condition` FROM products WHERE deleted_at IS NULL ORDER BY received DESC,cap DESC",
     )->fetchAll();
     foreach ($products as &$product) {
         $product["config"] = json_decode($product["config"]);
     }
     $events = query(
-        "SELECT m.*,u.name AS admin FROM movements m JOIN users u ON u.id=m.worker ORDER BY m.id DESC",
+        "SELECT m.*,u.name AS admin FROM movements m JOIN users u ON u.id=m.worker JOIN products p ON p.cap=m.cap
+         WHERE p.deleted_at IS NULL AND m.deleted_at IS NULL ORDER BY m.id DESC",
     )->fetchAll();
     foreach ($events as &$event) {
         $event["details"] = json_decode($event["details"]);
     }
-    $labels = query(
-        "SELECT CONCAT('CAP-',LPAD(id,GREATEST(6,LENGTH(id)),'0')) AS cap FROM labels ORDER BY id DESC",
-    )->fetchAll(PDO::FETCH_COLUMN);
+    $trash = recycledRows();
+    $labels = [];
+    $pdfs = [];
+    foreach (query("SELECT l.code, l.pdf_id, UNIX_TIMESTAMP(b.created) AS created
+                    FROM labels l JOIN barcode_pdfs b ON b.id=l.pdf_id WHERE l.deleted_at IS NULL ORDER BY l.id DESC") as $row) {
+        $labels[] = $row["code"];
+        $id = $row["pdf_id"];
+        $pdfs[$id] ??= ["id" => $id, "created" => date("Y-m-d H:i:s", $row["created"]), "codes" => []];
+        $pdfs[$id]["codes"][] = $row["code"];
+    }
+    $pdfs = array_values($pdfs);
+    foreach ($pdfs as &$pdf) $pdf["codes"] = array_reverse($pdf["codes"]);
+    unset($pdf);
     $users = $super
         ? query("SELECT id,name,email,role FROM users")->fetchAll()
         : [];
@@ -318,11 +358,13 @@ try {
             "products",
             "events",
             "labels",
+            "pdfs",
+            "trash",
             "users",
             "today",
             "categories",
             "demo",
-        ) + ["generated" => $generated ?? []],
+        ) + ["generated" => $newLabels],
     );
 } catch (Throwable $e) {
     if (isset($db) && $db->inTransaction()) {

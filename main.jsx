@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   LayoutDashboard,
@@ -23,7 +23,6 @@ import {
   Usb,
   MemoryStick,
   Gpu,
-  Printer,
   Download,
   Wrench,
   PackageMinus,
@@ -34,16 +33,16 @@ import {
   DatabaseBackup,
   FileSpreadsheet,
   Layers,
-  ArrowRight,
   ChevronRight,
   Check,
 } from 'lucide-react';
-import JsBarcode from 'jsbarcode';
+import BarcodePanel from './BarcodePanel';
 import sidebarLogo from './cap-solutions.svg';
 import Dashboard from './Dashboard';
 import { flow, inventoryAlerts, latestByCap } from './inventory';
 import Notifications from './Notifications';
 import Backups from './Backups';
+import { useSelection, RecycleBin, ConfirmRecords } from './Recycle';
 import '@fontsource/poppins/latin-400.css';
 import '@fontsource/poppins/latin-500.css';
 import '@fontsource/poppins/latin-600.css';
@@ -58,6 +57,7 @@ const nav = [
   ['Sales', ShoppingCart],
   ['Rentals', CalendarClock],
   ['Import / Export', FileSpreadsheet],
+  ['Recycle Bin', Trash2],
   ['Manage Users', Users],
   ['Backups', DatabaseBackup],
 ];
@@ -119,17 +119,6 @@ function Field({ label, name, options, optional = false, ...props }) {
         <input name={name} required={!optional} {...props} />
       )}
     </label>
-  );
-}
-function Label({ code }) {
-  return (
-    <div className="barcode">
-      <svg
-        ref={(el) => {
-          if (el) JsBarcode(el, code, { format: 'CODE128', height: 55, fontSize: 16, margin: 8 });
-        }}
-      />
-    </div>
   );
 }
 function Badge({ value }) {
@@ -264,7 +253,13 @@ async function requestInventory(action, fields = {}, signal) {
     body: JSON.stringify({ ...fields, action }),
     signal,
   });
-  if (action === 'downloadBackup' && res.ok && res.headers.get('content-type') === 'application/octet-stream') {
+  if (action === 'barcodePdf' && res.ok && res.headers.get('content-type') === 'application/pdf')
+    return res.blob();
+  if (
+    action === 'downloadBackup' &&
+    res.ok &&
+    res.headers.get('content-type') === 'application/octet-stream'
+  ) {
     return res.blob();
   }
   const result = await res.json();
@@ -272,7 +267,109 @@ async function requestInventory(action, fields = {}, signal) {
   return result;
 }
 
+function DeviceFilter({ categories, value, onChange }) {
+  const [expanded, expand] = useState(false);
+  const [active, highlight] = useState(-1);
+  const choices = categories.filter((c) => c.toLowerCase().includes(value.trim().toLowerCase()));
+  function select(category) {
+    onChange(category);
+    expand(false);
+    highlight(-1);
+  }
+  function keyDown(e) {
+    if (e.key === 'Escape') {
+      expand(false);
+      highlight(-1);
+    } else if (e.key === 'Enter' && expanded && choices.length) {
+      e.preventDefault();
+      select(choices[Math.max(0, active)]);
+    } else if (['ArrowDown', 'ArrowUp'].includes(e.key) && choices.length) {
+      e.preventDefault();
+      expand(true);
+      const next =
+        e.key === 'ArrowDown'
+          ? (active + 1) % choices.length
+          : active <= 0
+            ? choices.length - 1
+            : active - 1;
+      highlight(next);
+      requestAnimationFrame(() =>
+        document.getElementById('device-' + next)?.scrollIntoView({ block: 'nearest' }),
+      );
+    }
+  }
+  return (
+    <div className="device-filter">
+      <label>
+        Device category
+        <span>
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            role="combobox"
+            aria-expanded={expanded}
+            aria-controls="device-categories"
+            aria-autocomplete="list"
+            aria-activedescendant={expanded && active >= 0 ? 'device-' + active : undefined}
+            name="deviceQuery"
+            autoComplete="off"
+            placeholder="Search devices..."
+            value={value}
+            onFocus={() => expand(true)}
+            onClick={() => expand(true)}
+            onBlur={() => {
+              expand(false);
+              highlight(-1);
+            }}
+            onKeyDown={keyDown}
+            onChange={(e) => {
+              onChange(e.target.value);
+              highlight(-1);
+              expand(true);
+            }}
+          />
+          {!value && <ChevronDown size={16} aria-hidden="true" />}
+        </span>
+      </label>
+      {expanded && (
+        <div role="listbox" aria-label="Device categories" id="device-categories">
+          {choices.map((c, i) => (
+            <div
+              key={c}
+              role="option"
+              id={'device-' + i}
+              aria-selected={active === i}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => select(c)}
+            >
+              {c}
+            </div>
+          ))}
+          {!choices.length && (
+            <div role="option" aria-disabled="true">
+              No matching devices
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function App() {
+  const selection = useSelection();
+  const [pending, setPending] = useState(null);
+  function ask(request) {
+    const rows = request.type === 'movement' ? [...(data.trash || []), ...data.events] : [];
+    const summary = request.ids.map((id) => {
+      const row = rows.find((r) => (r.id ?? r.item) === id);
+      return row ? [row.kind || row.title, row.cap, row.day || row.info].join(' · ') : id;
+    });
+    setPending({ ...request, summary });
+    open(
+      { trash: 'Delete records', restore: 'Restore records', purge: 'Delete permanently' }[request.mode],
+    );
+  }
   const [data, set] = useState(null),
     [page, pageTo] = useState('Dashboard'),
     [modal, show] = useState(''),
@@ -292,7 +389,6 @@ function App() {
     [category, cat] = useState('Laptop'),
     [price, cost] = useState(''),
     [tax, rate] = useState('18'),
-    [batch, print] = useState([]),
     [graphics, gpu] = useState('Without graphic card');
   const input = useRef(),
     content = useRef(),
@@ -323,8 +419,7 @@ function App() {
     setQuery(value);
     setListPage(1);
   }
-  function changeProductFilter(e) {
-    const { name, value } = e.target;
+  function changeProductFilter(name, value) {
     setProductFilters((previous) => ({ ...previous, [name]: value }));
     setListPage(1);
   }
@@ -356,7 +451,6 @@ function App() {
       set(d);
       if (action === 'logout' || action === 'login') {
         go('Dashboard');
-        print([]);
       }
       if (success && d.user) success(d);
     } catch (e) {
@@ -434,9 +528,10 @@ function App() {
         <DeveloperCredit />
       </main>
     );
+  const reserved = new Set((data.trash || []).filter((r) => r.type === 'product').map((r) => r.cap));
   const index = Object.fromEntries(products.map((p) => [p.cap, p])),
     p = index[code],
-    unused = labels.filter((l) => !index[l]);
+    unused = labels.filter((l) => !index[l] && !reserved.has(l));
   const editing = modal === 'Edit Product' ? p : null;
   const transaction = editId && events.find((e) => e.cap === code && e.id === editId);
   function backToProduct() {
@@ -468,7 +563,16 @@ function App() {
   };
   const productRow = (p, short = false) => (
     <tr key={p.cap} onClick={() => open('Product Details', p.cap)}>
-      <td>{device(p)}</td>
+      <td>
+        {productsPage ? (
+          <div className="select-record">
+            {bulk.box([p.cap], 'Select ' + p.cap)}
+            {device(p)}
+          </div>
+        ) : (
+          device(p)
+        )}
+      </td>
       <td data-label="CAP serial">{p.cap}</td>
       {!short && (
         <>
@@ -502,12 +606,16 @@ function App() {
   const statuses = new Set(['Stock on Hand', 'Sold', 'Rented', ...products.map((p) => p.state)]);
   const { condition = '', status = '', deviceQuery = '' } = productFilters;
   const deviceTerm = deviceQuery.trim().toLowerCase();
+  const digits = (value) => String(value ?? '').replace(/\D/g, '');
+  const phone = /^[+()\d\s.-]+$/.test(q) ? digits(q) : '';
+  const phoneMatches = (e) => phone && digits(e.details?.phone).includes(phone);
+  const phoneCaps = new Set(phone ? events.filter(phoneMatches).map((e) => e.cap) : []);
   const filtered = products.filter(
     (p) =>
       (!condition || p.condition === condition) &&
       (!status || p.state === status) &&
       p.category.toLowerCase().includes(deviceTerm) &&
-      matches(p, q),
+      (matches(p, q) || phoneCaps.has(p.cap)),
   );
   const { from = '', to = '' } = movementDates;
   const invalidDates = Boolean(from && to && from > to);
@@ -524,13 +632,12 @@ function App() {
         : sales
           ? e.kind === 'Sell'
           : e.kind === 'Rental') &&
-      matches([e, index[e.cap].name, index[e.cap].serial], q),
+      (matches([e, index[e.cap].name, index[e.cap].serial], q) || phoneMatches(e)),
   );
   const byProduct = stock && !fullHistory;
   const latest = stock ? latestByCap(history) : null;
-  const records = bar
-    ? unused
-    : page === 'Manage Users'
+  const records =
+    page === 'Manage Users'
       ? users
       : productsPage
         ? filtered
@@ -540,6 +647,14 @@ function App() {
   const unit = productsPage || byProduct ? 'product' : stock ? 'movement' : sales ? 'sale' : 'rental';
   const current = Math.min(listPage, Math.max(1, Math.ceil(records.length / PAGE_SIZE)));
   const visibleRows = records.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const receipts = new Map(events.map((e) => [e.cap, e.id]));
+  const removable = (e) => receipts.get(e.cap) !== e.id;
+  const bulk = selection(
+    page + fullHistory,
+    productsPage ? visibleRows.map((p) => p.cap) : visibleRows.filter(removable).map((e) => e.id),
+    productsPage ? 'product' : 'movement',
+    ask,
+  );
   const pagination = (
     <Pagination
       total={records.length}
@@ -688,65 +803,15 @@ function App() {
               <Backups request={requestInventory} today={today} demo={data.demo} />
             )}
             {home && <Dashboard {...{ data, go, productRow, device }} />}
+            {page === 'Recycle Bin' && (
+              <RecycleBin {...{ data, ask, Pagination }} pageSize={PAGE_SIZE} />
+            )}
             {bar && (
-              <section className="barcode-panel">
-                <h3>Generate barcodes</h3>
-                <p>Print and attach a CAP label, then scan or select it when adding a product.</p>
-                <form
-                  className="row"
-                  onSubmit={submit((v) => api('generate', v, (d) => print(d.generated)))}
-                >
-                  <Field
-                    name="count"
-                    label="Quantity"
-                    type="number"
-                    min="1"
-                    max="100"
-                    defaultValue="1"
-                  />
-                  <button disabled={busy}>Generate</button>
-                  {!!batch.length && (
-                    <button type="button" className="outline" onClick={() => window.print()}>
-                      <Printer />
-                      Print
-                    </button>
-                  )}
-                </form>
-                <div className="labels">
-                  {batch.map((c) => (
-                    <div key={c}>
-                      <Label code={c} />
-                      <button
-                        className="link"
-                        onClick={() => open(index[c] ? 'Product Details' : 'Add Product', c)}
-                      >
-                        {index[c] ? 'View product' : 'Add Product'} <ArrowRight />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <h3 id="list-start">Unused barcodes ({unused.length})</h3>
-                {visibleRows.map((c) => (
-                  <div className="rank" key={c}>
-                    {c}
-                    <button className="link" onClick={() => print([c])}>
-                      Show label
-                    </button>
-                    <button onClick={() => open('Add Product', c)}>Add Product</button>
-                  </div>
-                ))}
-                {pagination}
-                <Field
-                  label="Reprint any label"
-                  name="reprint"
-                  options={['', ...labels]}
-                  value={batch.length === 1 ? batch[0] : ''}
-                  onChange={(e) => {
-                    print(e.target.value ? [e.target.value] : []);
-                    content.current?.scrollTo(0, 0);
-                  }}
-                />
-              </section>
+              <BarcodePanel
+                {...{ data, index, open, api, busy, content, Pagination, notify, ask, reserved }}
+                pageSize={PAGE_SIZE}
+                request={requestInventory}
+              />
             )}
             {(productsPage || stock || sales || rental) && (
               <section>
@@ -845,8 +910,25 @@ function App() {
                 {productsPage && (
                   <div className="product-filters" role="group" aria-label="Product filters">
                     <label>
+                      Phone or serial number
+                      <span>
+                        <Search size={16} aria-hidden="true" />
+                        <input
+                          type="search"
+                          name="productSearch"
+                          placeholder="Phone, serial or CAP no."
+                          value={q}
+                          onChange={(e) => search(e.target.value)}
+                        />
+                      </span>
+                    </label>
+                    <label>
                       Condition
-                      <select name="condition" value={condition} onChange={changeProductFilter}>
+                      <select
+                        name="condition"
+                        value={condition}
+                        onChange={(e) => changeProductFilter('condition', e.target.value)}
+                      >
                         <option value="">All conditions</option>
                         <option>Fresh</option>
                         <option>Refurbished</option>
@@ -854,33 +936,27 @@ function App() {
                     </label>
                     <label>
                       Stock status
-                      <select name="status" value={status} onChange={changeProductFilter}>
+                      <select
+                        name="status"
+                        value={status}
+                        onChange={(e) => changeProductFilter('status', e.target.value)}
+                      >
                         <option value="">All statuses</option>
                         {[...statuses].map((state) => (
                           <option key={state}>{state}</option>
                         ))}
                       </select>
                     </label>
-                    <label>
-                      Device category
-                      <span>
-                        <Search size={16} aria-hidden="true" />
-                        <input
-                          type="search"
-                          list="device-categories"
-                          name="deviceQuery"
-                          placeholder="Search devices..."
-                          value={deviceQuery}
-                          onChange={changeProductFilter}
-                        />
-                      </span>
-                    </label>
-                    <datalist id="device-categories">
-                      {categories.map((c) => (
-                        <option key={c} value={c} />
-                      ))}
-                    </datalist>
+                    <DeviceFilter
+                      categories={categories}
+                      value={deviceQuery}
+                      onChange={(value) => changeProductFilter('deviceQuery', value)}
+                    />
                   </div>
+                )}
+                {bulk.toolbar}
+                {stock && (
+                  <small>Opening receipts belong to their products. Use Products to delete them.</small>
                 )}
                 <div className="scroll">
                   <table>
@@ -916,7 +992,15 @@ function App() {
                         ? visibleRows.map((p) => productRow(p))
                         : visibleRows.map((e) => (
                             <tr key={e.id} onClick={() => open('Product Details', e.cap)}>
-                              <td>{device(index[e.cap])}</td>
+                              <td>
+                                <div className="select-record">
+                                  {bulk.box(
+                                    removable(e) ? [e.id] : [],
+                                    'Select ' + e.kind + ' ' + e.cap,
+                                  )}
+                                  {device(index[e.cap])}
+                                </div>
+                              </td>
                               <td data-label="CAP serial">{e.cap}</td>
                               <td data-label="Movement">{e.kind}</td>
                               {stock && (
@@ -1018,6 +1102,19 @@ function App() {
                 <X />
               </button>
             </div>
+            {pending && ['Delete records', 'Restore records', 'Delete permanently'].includes(modal) && (
+              <ConfirmRecords
+                {...{ pending, submit, api, busy }}
+                cancel={() => open()}
+                done={completed(
+                  {
+                    trash: 'Moved to recycle bin',
+                    restore: 'Records restored',
+                    purge: 'Permanently deleted',
+                  }[pending.mode],
+                )}
+              />
+            )}
             {modal === 'My Account' && (
               <>
                 <p>

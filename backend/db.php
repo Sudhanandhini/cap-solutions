@@ -65,11 +65,26 @@ $categories = [
     "Graphic Card",
     "Memory Card",
 ];
-function label()
+$newLabels = [];
+function label($manual = "")
 {
-    global $db;
-    query("INSERT INTO labels () VALUES ()");
-    return "CAP-" . str_pad($db->lastInsertId(), 6, "0", STR_PAD_LEFT);
+    global $db, $newLabels;
+    $code = strtoupper(trim($manual));
+    if ($code !== "") {
+        barcodeBars($code);
+        query("INSERT INTO labels (code) VALUES (?)", $code);
+    } else {
+        do {
+            query("INSERT INTO labels () VALUES ()");
+            $id = $db->lastInsertId();
+            $code = "CAP-" . str_pad($id, 6, "0", STR_PAD_LEFT);
+            // A typed code may already occupy this automatic number.
+            if (query("UPDATE IGNORE labels SET code=? WHERE id=?", $code, $id)->rowCount()) break;
+            query("DELETE FROM labels WHERE id=? AND code IS NULL", $id);
+        } while (true);
+    }
+    $newLabels[] = $code;
+    return $code;
 }
 function recordEvent($cap, $type, $status, $details, $uid, $day)
 {
@@ -115,12 +130,9 @@ function validateProduct($p)
 function addProduct($p, $uid, $day)
 {
     validateProduct($p);
-    $cap = trim($p["cap"] ?? "") ?: label();
-    if (
-        !preg_match('/^CAP-\d{6,}$/D', $cap) ||
-        !query("SELECT id FROM labels WHERE id=?", substr($cap, 4))->fetch() ||
-        $cap !== "CAP-" . str_pad((int) substr($cap, 4), 6, "0", STR_PAD_LEFT)
-    ) {
+    $cap = strtoupper(trim($p["cap"] ?? ""));
+    if ($cap === "") $cap = label();
+    if (!query("SELECT id FROM labels WHERE code=? AND deleted_at IS NULL FOR UPDATE", $cap)->fetch()) {
         throw new DomainException("Generate the barcode before using it");
     }
     query(

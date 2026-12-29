@@ -1107,7 +1107,7 @@ h4 {
   .barcode-panel form.row :is(label, button) {
     margin: 0;
   }
-  .barcode-panel input {
+  .barcode-panel input[name='count'] {
     width: 94px;
     height: 42px;
   }
@@ -1476,6 +1476,44 @@ center {
 .product-filters input {
   padding-left: 36px;
 }
+.product-filters {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.device-filter {
+  position: relative;
+  min-width: 0;
+}
+.device-filter svg:last-child {
+  left: auto;
+  right: 12px;
+}
+.device-filter input:placeholder-shown {
+  padding-right: 32px;
+}
+#device-categories {
+  position: absolute;
+  inset: calc(100% + 4px) 0 auto;
+  z-index: 5;
+  max-height: min(240px, 45dvh);
+  overflow-y: auto;
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  box-shadow: 0 6px 20px #2410331a;
+}
+#device-categories [role='option'] {
+  padding: 11px 14px;
+  cursor: pointer;
+}
+#device-categories [role='option']:is(:hover, [aria-selected='true']) {
+  background: #faf4fc;
+  color: var(--purple);
+}
+@media (max-width: 1220px) {
+  .product-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .no-products {
   padding: 32px 0;
   text-align: center;
@@ -1486,7 +1524,6 @@ center {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
-  .product-filters label:last-of-type,
   .movement-filters label:first-child,
   .movement-filters button {
     grid-column: 1 / -1;
@@ -1496,6 +1533,10 @@ center {
   }
   .product-filters select {
     padding-inline: 6px;
+  }
+  .product-filters > :first-child,
+  .device-filter {
+    grid-column: 1 / -1;
   }
 }
 @container (max-width: 830px) {
@@ -1709,6 +1750,81 @@ center {
     margin-bottom: 12px;
   }
 }
+.barcode-tabs {
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 20px;
+}
+.barcode-tabs button {
+  height: auto;
+  min-height: 36px;
+  font-size: 13px;
+}
+.barcode-generate label:last-of-type {
+  flex: 1 1 235px;
+  max-width: 380px;
+}
+.barcode-panel :is(select, input) {
+  height: 42px;
+  width: 100%;
+}
+.barcode-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(130px, 1fr) minmax(155px, 1fr);
+  gap: 14px;
+  border-bottom: 1px solid var(--border);
+}
+.barcode-filters label,
+.barcode-filters span {
+  min-width: 0;
+  position: relative;
+}
+.barcode-filters svg {
+  position: absolute;
+  left: 12px;
+  top: 13px;
+  color: var(--gray);
+}
+.barcode-filters input[type='search'] {
+  padding-left: 36px;
+}
+.barcode-record b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.barcode-record b svg {
+  color: var(--purple);
+}
+.barcode-record small {
+  display: block;
+  margin-top: 3px;
+}
+.barcode-record .row {
+  gap: 18px;
+}
+.barcode-record .outline {
+  height: 36px;
+}
+@media (max-width: 650px) {
+  .barcode-filters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 8px 0;
+  }
+  .barcode-filters label:not(.period) {
+    margin: 5px 0;
+  }
+  .barcode-tabs button {
+    padding-inline: 7px;
+    font-size: 11px;
+  }
+  .barcode-record .row {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+}
 @media print {
   .developer-credit,
   aside,
@@ -1732,5 +1848,77 @@ center {
   }
   body {
     background: white;
+  }
+}
+
+.bulk-tools, .select-record, .bulk-tools label:not(.period) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.bulk-tools {
+  margin: 16px 0 10px;
+  flex-wrap: wrap;
+}
+.bulk-tools label:not(.period) {
+  margin: 0;
+  cursor: pointer;
+  font-size: 13px;
+}
+.bulk-tools small {
+  margin-right: auto;
+  color: var(--gray);
+}
+.bulk-tools button {
+  height: 36px;
+  padding-inline: 12px;
+}
+.bulk-tools button.danger {
+  border-color: #efbfcb;
+  color: #ad1745;
+}
+.bulk-tools button.danger:hover {
+  background: #fff3f5;
+}
+input.bulk-check {
+  width: 17px;
+  height: 17px;
+  flex: 0 0 17px;
+  padding: 0;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--purple);
+}
+input.bulk-check:disabled {
+  cursor: not-allowed;
+}
+.select-record .device, .bin-row > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.bin-filters > * {
+  flex: 1 1 240px;
+  min-width: 0;
+  height: 42px;
+}
+.bin-row > div {
+  flex: 1 1 160px;
+}
+.bin-row small {
+  display: block;
+}
+.bulk-summary {
+  overflow-wrap: anywhere;
+  max-height: 100px;
+  overflow: auto;
+}
+@media (max-width: 600px) {
+  .bulk-tools button {
+    flex: 1 1 auto;
+  }
+  .bulk-tools small {
+    flex: 1 1 40%;
+    text-align: right;
   }
 }

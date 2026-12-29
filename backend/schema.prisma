@@ -15,13 +15,29 @@ model User {
 }
 
 model Label {
+  deletedAt DateTime? @map("deleted_at") @db.Timestamp(0)
   id      Int      @id @default(autoincrement())
   created DateTime @default(now()) @db.Timestamp(0)
+  code    String?  @unique(map: "code") @db.VarChar(30)
+  pdfId   Int?     @map("pdf_id")
+  pdf     BarcodePdf? @relation(fields: [pdfId], references: [id], onDelete: Restrict, onUpdate: Restrict, map: "labels_ibfk_1")
+
+  @@index([pdfId], map: "pdf_id")
 
   @@map("labels")
 }
 
+model BarcodePdf {
+  id      Int      @id @default(autoincrement())
+  content Bytes    @db.MediumBlob
+  created DateTime @default(now()) @db.Timestamp(0)
+  labels  Label[]
+
+  @@map("barcode_pdfs")
+}
+
 model Product {
+  deletedAt DateTime? @map("deleted_at") @db.Timestamp(0)
   cap           String     @id @db.VarChar(30)
   serial        String?    @unique(map: "serial") @db.VarChar(150)
   category      String?    @db.VarChar(60)
@@ -39,6 +55,8 @@ model Product {
 }
 
 model Movement {
+  deletedAt DateTime? @map("deleted_at") @db.Timestamp(0)
+  deletedWith Int? @map("deleted_with")
   id      Int       @id @default(autoincrement())
   cap     String?   @db.VarChar(30)
   kind    String?   @db.VarChar(40)
