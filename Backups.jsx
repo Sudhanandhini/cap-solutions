@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { DatabaseBackup, Download, RefreshCw, ShieldCheck } from 'lucide-react';
 
-export default function Backups({ request, today, demo }) {
+export default function Backups({ request, today }) {
   const [listing, setListing] = useState(null);
   const [selected, select] = useState('');
   const [busy, setBusy] = useState(false);
@@ -24,7 +24,12 @@ export default function Backups({ request, today, demo }) {
         select('');
       } else if (result.files) {
         setListing(result);
-        if (action === 'backupNow') setMessage('Today’s database backup was saved.');
+        if (action === 'backupNow') {
+          setMessage('Today’s database backup was saved locally.');
+        } else if (action === 'syncBackups') {
+          if (result.oneDrive === 'pending') setError('OneDrive copy failed. Local backups are safe.');
+          else setMessage('All listed SQL files were verified in the OneDrive sync folder.');
+        }
       } else throw new Error('Sign in again to access backups.');
     } catch (err) {
       if (!signal?.aborted) setError(err.message);
@@ -57,8 +62,8 @@ export default function Backups({ request, today, demo }) {
       </div>
       <p>
         Each SQL backup includes every table and all its rows, including barcode PDFs, products,
-        labels, stock movements and users. A verified backup replaces today’s file. The seven most
-        recent backup dates are kept.
+        labels, stock movements and users. The admin panel and OneDrive keep the four most recent
+        backup dates, including both daily snapshots and any manual backups.
       </p>
       {listing && (
         <>
@@ -68,21 +73,32 @@ export default function Backups({ request, today, demo }) {
               <dd>{listing.database}</dd>
             </div>
             <div>
-              <dt>Daily target (IST)</dt>
-              <dd>{demo ? '2:05 AM' : '2:00 AM'}</dd>
+              <dt>Daily backups (IST)</dt>
+              <dd>1:00 PM and 10:00 PM</dd>
             </div>
             <div>
               <dt>Last scheduled backup (IST)</dt>
               <dd>{listing.lastScheduled || 'No scheduled run recorded'}</dd>
             </div>
           </dl>
+          {listing.oneDrive && (
+            <p>
+              <button className="link" disabled={busy || !listing.files.length} onClick={() => run('syncBackups')}>
+                Sync to OneDrive
+              </button>{' '}
+              OneDrive · Backup Database / Cap-solution ·{' '}
+              {listing.oneDrive === 'pending'
+                ? 'Copy pending. Check the OneDrive work account and synced folder.'
+                : `Last copied to the sync folder at ${listing.oneDrive} IST. Check OneDrive for upload status.`}
+            </p>
+          )}
           <p className="backup-warning">
             Keep SQL files private. They include customer information and password hashes. Store a
             protected copy off this computer.
           </p>
           {listing.files.length === 0 && <p>No backups saved yet.</p>}
           {listing.files.map((file) => (
-            <div key={file.date} className="backup-file">
+            <div key={file.id} className="backup-file">
               <div className="rank">
                 <span>
                   <ShieldCheck size={18} />
@@ -93,7 +109,7 @@ export default function Backups({ request, today, demo }) {
                   className="link"
                   disabled={busy}
                   onClick={() => {
-                    select(file.date);
+                    select(file.id);
                     setError('');
                     setMessage('');
                   }}
@@ -102,14 +118,14 @@ export default function Backups({ request, today, demo }) {
                   Download SQL
                 </button>
               </div>
-              {selected === file.date && (
+              {selected === file.id && (
                 <form
                   className="row"
                   onSubmit={(event) => {
                     event.preventDefault();
                     const password = new FormData(event.currentTarget).get('password');
                     event.currentTarget.reset();
-                    run('downloadBackup', { date: file.date, password });
+                    run('downloadBackup', { date: file.id, password });
                   }}
                 >
                   <label>

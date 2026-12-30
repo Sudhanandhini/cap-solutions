@@ -103,6 +103,7 @@ try {
                 "move",
                 "backups",
                 "backupNow",
+                "syncBackups",
                 "downloadBackup",
             ],
             true,
@@ -158,7 +159,7 @@ try {
         exit;
     }
     $today = date("Y-m-d");
-    if (in_array($action, ["backups", "backupNow", "downloadBackup"], true)) {
+    if (in_array($action, ["backups", "backupNow", "downloadBackup", "syncBackups"], true)) {
         if (!$super) {
             http_response_code(403);
             throw new DomainException("Super Admin access required");
@@ -184,7 +185,13 @@ try {
             readfile($path);
             exit();
         }
-        if ($action === "backupNow") {
+        if ($action === "syncBackups") {
+            syncSavedBackups($dir);
+        } elseif ($action === "backupNow") {
+            check(
+                $name === (getenv("CAP_BACKUP_DATABASE") ?: "cap_solutions_demo"),
+                "Open the cap_solutions_demo admin panel to create a backup.",
+            );
             saveBackup($dir, $today);
         }
         respond(backupListing($dir));

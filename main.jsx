@@ -200,7 +200,7 @@ function DeveloperCredit() {
           href="https://www.manithas.com"
           target="_blank"
           rel="noopener noreferrer"
-          style={{ textDecoration: 'none' }}
+          style={{ textDecoration: 'none', color: '#7d038c' }}
         >
           Manithas Technology PVT Ltd.
         </a>
@@ -390,7 +390,8 @@ function App() {
     [price, cost] = useState(''),
     [tax, rate] = useState('18'),
     [graphics, gpu] = useState('Without graphic card');
-  const input = useRef(),
+  const previousPage = useRef(page),
+    input = useRef(),
     content = useRef(),
     timer = useRef();
   function open(m = '', cap = '', eventId = null) {
@@ -475,6 +476,8 @@ function App() {
     return () => window.removeEventListener('keydown', key);
   }, []);
   useEffect(() => {
+    const enteredDashboard = page === 'Dashboard' && previousPage.current !== page;
+    previousPage.current = page;
     if (!data?.user || busy || (modal && modal !== 'Notifications')) return;
     const controller = new AbortController();
     let refreshing = false;
@@ -490,7 +493,7 @@ function App() {
         refreshing = false;
       }
     }
-    if (modal === 'Notifications') refresh();
+    if (enteredDashboard || modal === 'Notifications') refresh();
     const interval = setInterval(refresh, 60000);
     document.addEventListener('visibilitychange', refresh);
     return () => {
@@ -498,7 +501,7 @@ function App() {
       controller.abort();
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [data?.user?.id, busy, modal]);
+  }, [data?.user?.id, busy, modal, page]);
   const submit = (fn) => (e) => {
     e.preventDefault();
     if (!busy) fn(Object.fromEntries(new FormData(e.currentTarget)));
@@ -813,7 +816,7 @@ function App() {
             </div>
             {!modal && alert}
             {page === 'Backups' && user.role === 'Super Admin' && (
-              <Backups request={requestInventory} today={today} demo={data.demo} />
+              <Backups request={requestInventory} today={today} />
             )}
             {home && <Dashboard {...{ data, go, productRow, device }} />}
             {bar && (

@@ -11,6 +11,7 @@ const env = {
   ...process.env,
   CAP_DEMO: '0',
   DB_NAME: 'cap_solutions_test_' + id,
+  CAP_BACKUP_DATABASE: 'cap_solutions_test_' + id,
   CAP_DATA_DIR: join(tmpdir(), 'cap-check-' + id),
   ADMIN_EMAIL: 'tester@example.org',
   ADMIN_PASSWORD: randomUUID(),
@@ -242,7 +243,7 @@ try {
   const backups = (await probe('backups')).body;
   assert.equal(backups.files.length, 1);
   assert.equal(backups.database, env.DB_NAME);
-  const refused = await probe('downloadBackup', { date: backups.files[0].date, password: '' });
+  const refused = await probe('downloadBackup', { date: backups.files[0].id, password: '' });
   assert.match(refused.body.error, /password/);
   await click('Download SQL');
   await fill('password', env.ADMIN_PASSWORD);
@@ -376,7 +377,7 @@ try {
     /Super Admin/,
   );
   assert.equal(await page.getByText('Backups').count(), 0);
-  for (const action of ['backups', 'backupNow', 'downloadBackup']) {
+  for (const action of ['backups', 'backupNow', 'downloadBackup', 'syncBackups']) {
     const denied = await probe(action);
     assert.equal(denied.status, 403);
     assert(!denied.body.files);

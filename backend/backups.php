@@ -34,13 +34,13 @@ function privateDirectory($area)
     return $path;
 }
 
-function backupFiles($dir)
+function backupFiles($dir, $prefix = "")
 {
     $files = [];
     foreach (scandir($dir, SCANDIR_SORT_DESCENDING) as $file) {
         if (
             !preg_match(
-                '/^inventory-(\d{4}-\d{2}-\d{2})\.sql$/D',
+                '/^' . preg_quote($prefix, '/') . 'inventory-(\d{4}-\d{2}-\d{2}(?:-(?:1300|2200|\d{6}))?)\.sql$/D',
                 $file,
                 $matches,
             )
@@ -55,14 +55,110 @@ function backupFiles($dir)
     return $files;
 }
 
+function expiredBackups($files)
+{
+    $days = [];
+    $expired = [];
+    foreach ($files as $id => $path) {
+        $days[substr($id, 0, 10)] = true;
+        if (count($days) > 4) {
+            $expired[$id] = $path;
+        }
+    }
+    return $expired;
+}
+
+function oneDriveAccount()
+{
+    global $env, $name;
+    if ($name !== "cap_solutions_demo") {
+        return "";
+    }
+    return trim($env["CAP_ONEDRIVE_ACCOUNT"] ?? "");
+}
+
+function oneDriveFolder($account)
+{
+    if (PHP_OS_FAMILY !== "Windows") {
+        return null;
+    }
+    $script = <<<'PS'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Get-ItemProperty 'HKCU:\Software\Microsoft\OneDrive\Accounts\Business*' -ErrorAction SilentlyContinue |
+    Select-Object UserEmail,UserFolder | ConvertTo-Json -Compress
+PS;
+    $process = proc_open(
+        [getenv("SystemRoot") . "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+            "-NoProfile", "-NonInteractive", "-Command", $script],
+        [1 => ["pipe", "w"]], $pipes, null, null, ["bypass_shell" => true],
+    );
+    if (!$process) {
+        return null;
+    }
+    $json = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    if (proc_close($process) !== 0) {
+        return null;
+    }
+    $accounts = json_decode($json, true) ?: [];
+    foreach (isset($accounts["UserFolder"]) ? [$accounts] : $accounts as $entry) {
+        if (!empty($entry["UserFolder"]) && strcasecmp($account, $entry["UserEmail"] ?? "") === 0) {
+            $folder = $entry["UserFolder"] . "/Backup Database/Cap-solution";
+            if (is_dir($folder)) {
+                return $folder;
+            }
+        }
+    }
+    return null;
+}
+
+function mirrorBackups($dir, $folder, $database, $rotate = true)
+{
+    $prefix = $database . "-";
+    $sources = backupFiles($dir);
+    $sources = array_diff_key($sources, expiredBackups($sources));
+    if (!$sources) {
+        throw new RuntimeException("No local SQL snapshots");
+    }
+    foreach ($sources as $source) {
+        $target = "$folder/$prefix" . basename($source);
+        $hash = hash_file("sha256", $source);
+        if (!$hash || is_link($target)) {
+            throw new RuntimeException("Cannot verify SQL backup");
+        }
+        if (is_file($target) && hash_file("sha256", $target) === $hash) {
+            continue;
+        }
+        $temp = "$folder/" . bin2hex(random_bytes(16)) . ".part";
+        try {
+            if (!copy($source, $temp) || hash_file("sha256", $temp) !== $hash || !rename($temp, $target)) {
+                throw new RuntimeException("Cannot publish verified OneDrive copy");
+            }
+        } finally {
+            if (is_file($temp)) {
+                unlink($temp);
+            }
+        }
+    }
+    if (!$rotate) {
+        return;
+    }
+    foreach (expiredBackups(backupFiles($folder, $prefix)) as $old) {
+        if (!unlink($old)) {
+            throw new RuntimeException("Cannot rotate OneDrive backups");
+        }
+    }
+}
+
 function backupListing($dir)
 {
     global $name;
     clearstatcache();
     $files = [];
-    foreach (backupFiles($dir) as $date => $file) {
+    foreach (backupFiles($dir) as $id => $file) {
         $files[] = [
-            "date" => $date,
+            "id" => $id,
+            "date" => substr($id, 0, 10),
             "time" => date("H:i:s", filemtime($file)),
             "bytes" => filesize($file),
         ];
@@ -74,6 +170,9 @@ function backupListing($dir)
         "database" => $name,
         "files" => $files,
         "lastScheduled" => $lastRun,
+        "oneDrive" => oneDriveAccount()
+            ? (is_file("$dir/onedrive.txt") ? trim(file_get_contents("$dir/onedrive.txt")) : "pending")
+            : null,
     ];
 }
 
@@ -173,7 +272,8 @@ function verifyDump($path, $before)
     }
     $required = ["users", "labels", "products", "movements", "barcode_pdfs"];
     if (!$complete || array_diff($required, array_keys($tables)) || array_diff_key($before, $tables)) {
-        throw new RuntimeException("Incomplete inventory dump");
+        throw new RuntimeException("Incomplete inventory dump: " . filesize($path) .
+            " bytes, " . count($tables) . " tables, completion marker " . (int) $complete);
     }
     foreach ($before as $table => $count) {
         if ($tables[$table] !== $count) {
@@ -187,22 +287,75 @@ function verifyDump($path, $before)
     }
 }
 
-function saveBackup($dir, $day, $scheduled = false)
+function syncOneDrive($dir, $account, $rotate = true)
+{
+    global $name;
+    try {
+        $folder = oneDriveFolder($account);
+        if (!$folder) {
+            throw new RuntimeException("OneDrive work account or synced folder unavailable");
+        }
+        mirrorBackups($dir, $folder, $name, $rotate);
+        file_put_contents("$dir/onedrive.txt", date("Y-m-d H:i:s"), LOCK_EX);
+        return true;
+    } catch (Throwable $e) {
+        error_log($e->getMessage());
+        file_put_contents("$dir/onedrive.txt", "pending", LOCK_EX);
+        return false;
+    }
+}
+
+function backupLock($dir)
 {
     $lock = fopen("$dir/backup.lock", "c");
     if (!$lock || !flock($lock, LOCK_EX | LOCK_NB)) {
         throw new DomainException("A backup is already running.");
     }
+    return $lock;
+}
+
+function syncSavedBackups($dir)
+{
+    $account = oneDriveAccount();
+    if (!$account || !backupFiles($dir)) {
+        throw new DomainException("No configured OneDrive account or saved backups.");
+    }
+    $lock = backupLock($dir);
+    try {
+        return syncOneDrive($dir, $account);
+    } finally {
+        fclose($lock);
+    }
+}
+
+function saveBackup($dir, $day, $scheduled = false)
+{
+    $lock = backupLock($dir);
     $temp = "$dir/" . bin2hex(random_bytes(16)) . ".part";
     try {
-        $before = backupRowCounts();
-        runDatabaseDump($temp);
-        verifyDump($temp, $before);
-        if (!rename($temp, "$dir/inventory-$day.sql")) {
+        $account = oneDriveAccount();
+        $hour = (int) date("H");
+        $slot = $scheduled && $hour >= 13 ? ($hour >= 22 ? "2200" : "1300") : date("His");
+        $target = "$dir/inventory-$day-$slot.sql";
+        // A scheduler retry after a sync failure must preserve the original snapshot.
+        if ($scheduled && is_file($target)) {
+            return !$account || syncOneDrive($dir, $account);
+        }
+        try {
+            $before = backupRowCounts();
+            runDatabaseDump($temp);
+            verifyDump($temp, $before);
+        } catch (Throwable $error) {
+            // A failed dump must never replace a known good snapshot.
+            if ($scheduled && $account && backupFiles($dir)) {
+                syncOneDrive($dir, $account, false);
+            }
+            throw $error;
+        }
+        if (!rename($temp, $target)) {
             throw new RuntimeException("Cannot publish backup");
         }
-        // Keep the newest seven successful dates, including today. Never prune on dump failure.
-        foreach (array_slice(backupFiles($dir), 7) as $old) {
+        foreach (expiredBackups(backupFiles($dir)) as $old) {
             if (!unlink($old)) {
                 throw new RuntimeException("Cannot rotate backup");
             }
@@ -217,6 +370,7 @@ function saveBackup($dir, $day, $scheduled = false)
         ) {
             throw new RuntimeException("Cannot record backup time");
         }
+        return !$account || syncOneDrive($dir, $account);
     } finally {
         if (is_file($temp)) {
             unlink($temp);

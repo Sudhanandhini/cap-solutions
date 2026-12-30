@@ -10,7 +10,7 @@ import {
   ChevronDown,
   CalendarDays,
 } from 'lucide-react';
-const colors = ['#82058f', '#ab52dc', '#537cf5', '#12b99e', '#ffa84a', '#e0dfee'];
+const colors = ['#82058f', '#ab52dc', '#537cf5', '#12b99e', '#ffa84a', '#ef6587', '#349dc3', '#8584a8'];
 function Line({ series, max, small = false }) {
   const [hover, set] = useState(null);
   const w = small ? 100 : 600,
@@ -80,10 +80,13 @@ function Line({ series, max, small = false }) {
   );
 }
 function Donut({ categories, products }) {
-  const groups = categories
-    .map((c) => [c, products.filter((p) => p.category === c).length])
+  const counts = new Map(categories.map((category) => [category, 0]));
+  for (const { category } of products) {
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+  }
+  const items = [...counts]
+    .filter(([, count]) => count > 0)
     .sort((a, b) => b[1] - a[1]);
-  const items = [...groups.slice(0, 5), ['Others', groups.slice(5).reduce((s, a) => s + a[1], 0)]];
   let offset = 0;
   return (
     <section>
@@ -93,8 +96,9 @@ function Donut({ categories, products }) {
           <svg viewBox="0 0 120 120">
             <circle cx="60" cy="60" r="50" stroke="#f4f2f6" strokeWidth="16" fill="none" />
             {items.map(([k, v], i) => {
-              let start = offset;
-              let len = (v * 100) / (products.length || 1);
+              const start = offset;
+              const len = (v * 100) / products.length;
+              const gap = items.length === 1 ? 0 : Math.min(0.53, len / 4);
               offset += len;
               return (
                 <circle
@@ -105,9 +109,9 @@ function Donut({ categories, products }) {
                   pathLength="100"
                   fill="none"
                   transform="rotate(-90 60 60)"
-                  stroke={colors[i]}
+                  stroke={colors[i % colors.length]}
                   strokeWidth="16"
-                  strokeDasharray={Math.max(0, len - 0.53) + ' 100'}
+                  strokeDasharray={len - gap + ' 100'}
                   strokeDashoffset={-start}
                 >
                   <title>
@@ -118,13 +122,14 @@ function Donut({ categories, products }) {
             })}
           </svg>
           <div>
-            <strong>{categories.length}</strong>Categories
+            <strong>{items.length}</strong>{items.length === 1 ? 'Category' : 'Categories'}
           </div>
         </div>
         <div className="legend">
+          {!items.length && 'No products'}
           {items.map(([k, v], i) => (
             <div key={k}>
-              <i style={{ background: colors[i] }} />
+              <i style={{ background: colors[i % colors.length] }} />
               {k}
               <b>{v}</b>
             </div>
